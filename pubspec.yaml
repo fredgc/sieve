@@ -1,7 +1,7 @@
 name: sieve
 description: "Interactive Sieve of Eratosthenes Audio-Visual Rhythm & Reflex Game"
 publish_to: 'none'
-version: 3.2.0+6
+version: 3.2.1+7
 
 environment:
   sdk: ">=3.13.5 <4.0.0"
@@ -107,4 +107,4 @@ flutter_launcher_icons:
     generate: true
     image_path: "assets/icons/icon.png"
     background_color: "#380C59"
-    theme_color: "#D4C2FC"
+    theme_color: "#7B2CBF"

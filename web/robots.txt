@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://sieve.gchouse.org/sitemap.xml

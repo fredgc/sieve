@@ -260,6 +260,8 @@ void showGameStatsDialog(
                 ),
               ),
               FilledButton(
+                key: const Key('stats_close_button'),
+                autofocus: true,
                 onPressed: () => Navigator.of(context).pop(),
                 style: FilledButton.styleFrom(
                   backgroundColor: const Color(0xFF7B2CBF),
@@ -267,6 +269,16 @@ void showGameStatsDialog(
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10),
                   ),
+                ).copyWith(
+                  side: WidgetStateProperty.resolveWith<BorderSide?>((states) {
+                    if (states.contains(WidgetState.focused)) {
+                      return BorderSide(
+                        color: isDark ? const Color(0xFFFFD166) : Colors.black,
+                        width: 3.0,
+                      );
+                    }
+                    return null;
+                  }),
                 ),
                 child: Text(
                   context.l10n.aboutDialogClose,

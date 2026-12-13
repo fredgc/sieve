@@ -1,10 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_widget_from_html_core/'
-    'flutter_widget_from_html_core.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../l10n/l10n_extension.dart';
+import 'html_doc_viewer.dart';
 
 /// Shows the About & Help dialog for the Sieve of Eratosthenes app.
 void showSieveAboutDialog(BuildContext context) async {
@@ -50,6 +49,27 @@ Future<void> _launchExternalUrl(String? url) async {
   if (uri != null && await canLaunchUrl(uri)) {
     await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
+}
+
+ButtonStyle _docActionButtonStyle({
+  required bool isDark,
+  required Color backgroundColor,
+  required Color foregroundColor,
+  required Color borderColor,
+}) {
+  final focusColor = isDark ? Colors.white : const Color(0xFF1E152A);
+  return ElevatedButton.styleFrom(
+    backgroundColor: backgroundColor,
+    foregroundColor: foregroundColor,
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+  ).copyWith(
+    side: WidgetStateProperty.resolveWith<BorderSide?>((states) {
+      if (states.contains(WidgetState.focused)) {
+        return BorderSide(color: focusColor, width: 3.0);
+      }
+      return BorderSide(color: borderColor);
+    }),
+  );
 }
 
 class SieveAboutDialog extends StatelessWidget {
@@ -110,73 +130,10 @@ class SieveAboutDialog extends StatelessWidget {
       content: SizedBox(
         width: dialogWidth,
         height: dialogHeight,
-        child: FutureBuilder<String>(
-          future: loadLocalizedHtmlAsset(context, 'about'),
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const Center(
-                child: CircularProgressIndicator(color: Color(0xFF9D4EDD)),
-              );
-            }
-            if (snapshot.hasError || !snapshot.hasData) {
-              return Center(
-                child: Text(
-                  'Unable to load about documentation.',
-                  style: TextStyle(
-                    color: isDark ? Colors.white70 : const Color(0xFF5A4974),
-                  ),
-                ),
-              );
-            }
-
-            return SelectionArea(
-              child: SingleChildScrollView(
-                child: HtmlWidget(
-                  snapshot.data!,
-                  textStyle: TextStyle(
-                    color: isDark ? Colors.white70 : const Color(0xFF2A1E3D),
-                    fontSize: 13,
-                    height: 1.45,
-                  ),
-                  onTapUrl: (url) async {
-                    await _handleLinkTap(context, url);
-                    return true;
-                  },
-                  customWidgetBuilder: (element) {
-                    if (element.id == 'title-block-header' ||
-                        (element.localName == 'h1' &&
-                            element.classes.contains('title'))) {
-                      return const SizedBox.shrink();
-                    }
-                    return null;
-                  },
-                  customStylesBuilder: (element) {
-                    if (element.localName == 'a') {
-                      return {
-                        'color': isDark ? '#00B4D8' : '#0284C7',
-                        'text-decoration': 'underline',
-                      };
-                    }
-                    if (element.localName == 'h1') {
-                      return {
-                        'color': isDark ? '#E0D0FF' : '#2E1065',
-                        'font-size': '16px',
-                        'font-weight': 'bold',
-                      };
-                    }
-                    if (element.localName == 'h2') {
-                      return {
-                        'color': isDark ? '#D4C2FC' : '#5B21B6',
-                        'font-size': '14.5px',
-                        'font-weight': 'bold',
-                      };
-                    }
-                    return null;
-                  },
-                ),
-              ),
-            );
-          },
+        child: HtmlDocAssetViewer(
+          assetKey: 'about',
+          errorText: 'Unable to load about documentation.',
+          onTapUrl: (url) => _handleLinkTap(context, url),
         ),
       ),
       actions: [
@@ -184,51 +141,51 @@ class SieveAboutDialog extends StatelessWidget {
           onPressed: () => showAnalogyDialog(context),
           icon: const Icon(Icons.graphic_eq_rounded, size: 16),
           label: Text(context.l10n.aboutDialogHarmonicAnalogy),
-          style: ElevatedButton.styleFrom(
+          style: _docActionButtonStyle(
+            isDark: isDark,
             backgroundColor: isDark
                 ? const Color(0xFF240046)
                 : const Color(0xFFF3EDFC),
             foregroundColor: isDark
                 ? const Color(0xFF4CC9F0)
                 : const Color(0xFF0284C7),
-            side: BorderSide(
-              color: isDark ? const Color(0xFF4CC9F0) : const Color(0xFF0284C7),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            borderColor: isDark
+                ? const Color(0xFF4CC9F0)
+                : const Color(0xFF0284C7),
           ),
         ),
         ElevatedButton.icon(
           onPressed: () => showPrivacyPolicyDialog(context),
           icon: const Icon(Icons.privacy_tip_outlined, size: 16),
           label: Text(context.l10n.aboutDialogPrivacyPolicy),
-          style: ElevatedButton.styleFrom(
+          style: _docActionButtonStyle(
+            isDark: isDark,
             backgroundColor: isDark
                 ? const Color(0xFF240046)
                 : const Color(0xFFFEF3C7),
             foregroundColor: isDark
                 ? const Color(0xFFFFD166)
                 : const Color(0xFFB45309),
-            side: BorderSide(
-              color: isDark ? const Color(0xFFFFD166) : const Color(0xFFD97706),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            borderColor: isDark
+                ? const Color(0xFFFFD166)
+                : const Color(0xFFD97706),
           ),
         ),
         ElevatedButton.icon(
           onPressed: () => showTermsOfServiceDialog(context),
           icon: const Icon(Icons.gavel_outlined, size: 16),
           label: Text(context.l10n.aboutDialogTermsOfService),
-          style: ElevatedButton.styleFrom(
+          style: _docActionButtonStyle(
+            isDark: isDark,
             backgroundColor: isDark
                 ? const Color(0xFF240046)
                 : const Color(0xFFF3EDFC),
             foregroundColor: isDark
                 ? const Color(0xFF4CC9F0)
                 : const Color(0xFF0284C7),
-            side: BorderSide(
-              color: isDark ? const Color(0xFF4CC9F0) : const Color(0xFF0284C7),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            borderColor: isDark
+                ? const Color(0xFF4CC9F0)
+                : const Color(0xFF0284C7),
           ),
         ),
         TextButton(
@@ -245,8 +202,14 @@ class SieveAboutDialog extends StatelessWidget {
   }
 }
 
-/// Modal dialog displaying the Audio-Visual Analogy documentation.
-void showAnalogyDialog(BuildContext context) {
+void _showSimpleDocDialog({
+  required BuildContext context,
+  required String assetKey,
+  required String errorText,
+  required IconData icon,
+  required Color iconColor,
+  required String title,
+}) {
   showDialog(
     context: context,
     builder: (context) {
@@ -269,20 +232,18 @@ void showAnalogyDialog(BuildContext context) {
         actionsPadding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
         title: Row(
           children: [
-            const Icon(
-              Icons.graphic_eq_rounded,
-              color: Color(0xFF00B4D8),
-              size: 24,
-            ),
+            Icon(icon, color: iconColor, size: 24),
             const SizedBox(width: 10),
-            Text(
-              context.l10n.analogyDialogTitle,
-              style: TextStyle(
-                color: isDark
-                    ? const Color(0xFFE0D0FF)
-                    : const Color(0xFF2E1065),
-                fontWeight: FontWeight.bold,
-                fontSize: 18,
+            Expanded(
+              child: Text(
+                title,
+                style: TextStyle(
+                  color: isDark
+                      ? const Color(0xFFE0D0FF)
+                      : const Color(0xFF2E1065),
+                  fontWeight: FontWeight.bold,
+                  fontSize: 18,
+                ),
               ),
             ),
           ],
@@ -290,73 +251,10 @@ void showAnalogyDialog(BuildContext context) {
         content: SizedBox(
           width: dialogWidth,
           height: dialogHeight,
-          child: FutureBuilder<String>(
-            future: loadLocalizedHtmlAsset(context, 'analogy'),
-            builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting) {
-                return const Center(
-                  child: CircularProgressIndicator(color: Color(0xFF9D4EDD)),
-                );
-              }
-              if (snapshot.hasError || !snapshot.hasData) {
-                return Center(
-                  child: Text(
-                    'Unable to load analogy documentation.',
-                    style: TextStyle(
-                      color: isDark ? Colors.white70 : const Color(0xFF5A4974),
-                    ),
-                  ),
-                );
-              }
-
-              return SelectionArea(
-                child: SingleChildScrollView(
-                  child: HtmlWidget(
-                    snapshot.data!,
-                    textStyle: TextStyle(
-                      color: isDark ? Colors.white70 : const Color(0xFF2A1E3D),
-                      fontSize: 13,
-                      height: 1.45,
-                    ),
-                    onTapUrl: (url) async {
-                      await _launchExternalUrl(url);
-                      return true;
-                    },
-                    customWidgetBuilder: (element) {
-                      if (element.id == 'title-block-header' ||
-                          (element.localName == 'h1' &&
-                              element.classes.contains('title'))) {
-                        return const SizedBox.shrink();
-                      }
-                      return null;
-                    },
-                    customStylesBuilder: (element) {
-                      if (element.localName == 'a') {
-                        return {
-                          'color': isDark ? '#00B4D8' : '#0284C7',
-                          'text-decoration': 'underline',
-                        };
-                      }
-                      if (element.localName == 'h1') {
-                        return {
-                          'color': isDark ? '#E0D0FF' : '#2E1065',
-                          'font-size': '16px',
-                          'font-weight': 'bold',
-                        };
-                      }
-                      if (element.localName == 'h2') {
-                        return {
-                          'color': isDark ? '#D4C2FC' : '#5B21B6',
-                          'font-size': '14.5px',
-                          'font-weight': 'bold',
-                        };
-                      }
-                      return null;
-                    },
-                  ),
-                ),
-              );
-            },
+          child: HtmlDocAssetViewer(
+            assetKey: assetKey,
+            errorText: errorText,
+            onTapUrl: _launchExternalUrl,
           ),
         ),
         actions: [
@@ -374,265 +272,41 @@ void showAnalogyDialog(BuildContext context) {
         ],
       );
     },
+  );
+}
+
+/// Modal dialog displaying the Audio-Visual Analogy documentation.
+void showAnalogyDialog(BuildContext context) {
+  _showSimpleDocDialog(
+    context: context,
+    assetKey: 'analogy',
+    errorText: 'Unable to load analogy documentation.',
+    icon: Icons.graphic_eq_rounded,
+    iconColor: const Color(0xFF00B4D8),
+    title: context.l10n.analogyDialogTitle,
   );
 }
 
 /// Modal dialog displaying the App's Zero-PII, COPPA-compliant Privacy Policy.
 void showPrivacyPolicyDialog(BuildContext context) {
-  showDialog(
+  _showSimpleDocDialog(
     context: context,
-    builder: (context) {
-      final isDark = Theme.of(context).brightness == Brightness.dark;
-      final screenSize = MediaQuery.of(context).size;
-      final dialogWidth = (screenSize.width * 0.85).clamp(320.0, 620.0);
-      final dialogHeight = (screenSize.height * 0.70).clamp(280.0, 520.0);
-
-      return AlertDialog(
-        backgroundColor: isDark ? const Color(0xFF1E152A) : Colors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(
-            color: isDark ? const Color(0xFF531183) : const Color(0xFFC7B7E5),
-            width: 1.5,
-          ),
-        ),
-        titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-        actionsPadding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-        title: Row(
-          children: [
-            const Icon(
-              Icons.privacy_tip_rounded,
-              color: Color(0xFFFFD166),
-              size: 24,
-            ),
-            const SizedBox(width: 10),
-            Text(
-              context.l10n.privacyPolicyDialogTitle,
-              style: TextStyle(
-                color: isDark
-                    ? const Color(0xFFE0D0FF)
-                    : const Color(0xFF2E1065),
-                fontWeight: FontWeight.bold,
-                fontSize: 18,
-              ),
-            ),
-          ],
-        ),
-        content: SizedBox(
-          width: dialogWidth,
-          height: dialogHeight,
-          child: FutureBuilder<String>(
-            future: loadLocalizedHtmlAsset(context, 'privacy'),
-            builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting) {
-                return const Center(
-                  child: CircularProgressIndicator(color: Color(0xFF9D4EDD)),
-                );
-              }
-              if (snapshot.hasError || !snapshot.hasData) {
-                return Center(
-                  child: Text(
-                    'Unable to load privacy policy.',
-                    style: TextStyle(
-                      color: isDark ? Colors.white70 : const Color(0xFF5A4974),
-                    ),
-                  ),
-                );
-              }
-
-              return SelectionArea(
-                child: SingleChildScrollView(
-                  child: HtmlWidget(
-                    snapshot.data!,
-                    textStyle: TextStyle(
-                      color: isDark ? Colors.white70 : const Color(0xFF2A1E3D),
-                      fontSize: 13,
-                      height: 1.45,
-                    ),
-                    onTapUrl: (url) async {
-                      await _launchExternalUrl(url);
-                      return true;
-                    },
-                    customWidgetBuilder: (element) {
-                      if (element.id == 'title-block-header' ||
-                          (element.localName == 'h1' &&
-                              element.classes.contains('title'))) {
-                        return const SizedBox.shrink();
-                      }
-                      return null;
-                    },
-                    customStylesBuilder: (element) {
-                      if (element.localName == 'a') {
-                        return {
-                          'color': isDark ? '#00B4D8' : '#0284C7',
-                          'text-decoration': 'underline',
-                        };
-                      }
-                      if (element.localName == 'h1') {
-                        return {
-                          'color': isDark ? '#E0D0FF' : '#2E1065',
-                          'font-size': '16px',
-                          'font-weight': 'bold',
-                        };
-                      }
-                      if (element.localName == 'h2') {
-                        return {
-                          'color': isDark ? '#D4C2FC' : '#5B21B6',
-                          'font-size': '14.5px',
-                          'font-weight': 'bold',
-                        };
-                      }
-                      return null;
-                    },
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(
-              context.l10n.aboutDialogClose,
-              style: TextStyle(
-                color: isDark
-                    ? const Color(0xFFD4C2FC)
-                    : const Color(0xFF6B21A8),
-              ),
-            ),
-          ),
-        ],
-      );
-    },
+    assetKey: 'privacy',
+    errorText: 'Unable to load privacy policy.',
+    icon: Icons.privacy_tip_rounded,
+    iconColor: const Color(0xFFFFD166),
+    title: context.l10n.privacyPolicyDialogTitle,
   );
 }
 
 /// Modal dialog displaying the Terms of Service.
 void showTermsOfServiceDialog(BuildContext context) {
-  showDialog(
+  _showSimpleDocDialog(
     context: context,
-    builder: (context) {
-      final isDark = Theme.of(context).brightness == Brightness.dark;
-      final screenSize = MediaQuery.of(context).size;
-      final dialogWidth = (screenSize.width * 0.85).clamp(320.0, 620.0);
-      final dialogHeight = (screenSize.height * 0.70).clamp(280.0, 520.0);
-
-      return AlertDialog(
-        backgroundColor: isDark ? const Color(0xFF1E152A) : Colors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(
-            color: isDark ? const Color(0xFF531183) : const Color(0xFFC7B7E5),
-            width: 1.5,
-          ),
-        ),
-        titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-        actionsPadding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-        title: Row(
-          children: [
-            const Icon(Icons.gavel_rounded, color: Color(0xFF00B4D8), size: 24),
-            const SizedBox(width: 10),
-            Text(
-              context.l10n.termsOfServiceDialogTitle,
-              style: TextStyle(
-                color: isDark
-                    ? const Color(0xFFE0D0FF)
-                    : const Color(0xFF2E1065),
-                fontWeight: FontWeight.bold,
-                fontSize: 18,
-              ),
-            ),
-          ],
-        ),
-        content: SizedBox(
-          width: dialogWidth,
-          height: dialogHeight,
-          child: FutureBuilder<String>(
-            future: loadLocalizedHtmlAsset(context, 'terms'),
-            builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting) {
-                return const Center(
-                  child: CircularProgressIndicator(color: Color(0xFF9D4EDD)),
-                );
-              }
-              if (snapshot.hasError || !snapshot.hasData) {
-                return Center(
-                  child: Text(
-                    'Unable to load terms of service.',
-                    style: TextStyle(
-                      color: isDark ? Colors.white70 : const Color(0xFF5A4974),
-                    ),
-                  ),
-                );
-              }
-
-              return SelectionArea(
-                child: SingleChildScrollView(
-                  child: HtmlWidget(
-                    snapshot.data!,
-                    textStyle: TextStyle(
-                      color: isDark ? Colors.white70 : const Color(0xFF2A1E3D),
-                      fontSize: 13,
-                      height: 1.45,
-                    ),
-                    onTapUrl: (url) async {
-                      await _launchExternalUrl(url);
-                      return true;
-                    },
-                    customWidgetBuilder: (element) {
-                      if (element.id == 'title-block-header' ||
-                          (element.localName == 'h1' &&
-                              element.classes.contains('title'))) {
-                        return const SizedBox.shrink();
-                      }
-                      return null;
-                    },
-                    customStylesBuilder: (element) {
-                      if (element.localName == 'a') {
-                        return {
-                          'color': isDark ? '#00B4D8' : '#0284C7',
-                          'text-decoration': 'underline',
-                        };
-                      }
-                      if (element.localName == 'h1') {
-                        return {
-                          'color': isDark ? '#E0D0FF' : '#2E1065',
-                          'font-size': '16px',
-                          'font-weight': 'bold',
-                        };
-                      }
-                      if (element.localName == 'h2') {
-                        return {
-                          'color': isDark ? '#D4C2FC' : '#5B21B6',
-                          'font-size': '14.5px',
-                          'font-weight': 'bold',
-                        };
-                      }
-                      return null;
-                    },
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(
-              context.l10n.aboutDialogClose,
-              style: TextStyle(
-                color: isDark
-                    ? const Color(0xFFD4C2FC)
-                    : const Color(0xFF6B21A8),
-              ),
-            ),
-          ),
-        ],
-      );
-    },
+    assetKey: 'terms',
+    errorText: 'Unable to load terms of service.',
+    icon: Icons.gavel_rounded,
+    iconColor: const Color(0xFF00B4D8),
+    title: context.l10n.termsOfServiceDialogTitle,
   );
 }

@@ -41,7 +41,7 @@ DEV_DOCS_HTML := $(patsubst %.md,assets/dev/%.html,$(DEV_DOCS_MD))
 
 .PHONY: web apk apk-release aab play-store-assets docs stage test test-fast test-all test-stress release ASSETS audit stage-release
 
-docs: $(USER_DOCS_HTML) $(DEV_DOCS_HTML) web/privacy.html web/terms.html web/analogy.html web/how_to_play.html web/privacy_es.html web/terms_es.html web/analogy_es.html web/how_to_play_es.html web/about_es.html
+docs: $(USER_DOCS_HTML) $(DEV_DOCS_HTML) web/about.html web/privacy.html web/terms.html web/analogy.html web/how_to_play.html web/privacy_es.html web/terms_es.html web/analogy_es.html web/how_to_play_es.html web/about_es.html
 
 web/%.html: assets/%.html
 	@mkdir -p web/css

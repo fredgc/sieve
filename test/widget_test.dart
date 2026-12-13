@@ -11,6 +11,8 @@ import 'package:sieve/l10n/l10n_extension.dart';
 import 'package:sieve/models/audio_engine.dart';
 import 'package:sieve/models/multiplayer_engine.dart';
 import 'package:sieve/models/theme_controller.dart';
+import 'package:sieve/models/tv_mode.dart';
+import 'package:sieve/widgets/html_doc_viewer.dart';
 
 void main() {
   testWidgets(
@@ -89,13 +91,13 @@ void main() {
     expect(find.text('Guess Next (#1)'), findsOneWidget);
 
     // 3. Left / Right arrow = slows or increases tempo
-    expect(find.textContaining('Tempo: 1.0 Hz'), findsOneWidget);
+    expect(find.byTooltip('Tempo: 1.0 Hz (60 BPM)'), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     await tester.pump();
-    expect(find.textContaining('Tempo: 1.2 Hz'), findsOneWidget);
+    expect(find.byTooltip('Tempo: 1.2 Hz (72 BPM)'), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
     await tester.pump();
-    expect(find.textContaining('Tempo: 1.0 Hz'), findsOneWidget);
+    expect(find.byTooltip('Tempo: 1.0 Hz (60 BPM)'), findsOneWidget);
 
     // 4. Up / Down arrow = scrolls grid 1/2 box
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
@@ -127,24 +129,31 @@ void main() {
     expect(find.text('Player Stats & Records'), findsNothing);
   });
 
-  testWidgets('Volume slider and mute button update audio volume', (
+  testWidgets('Volume menu button opens popup with mute toggle and slider', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(const SieveApp());
     await tester.pumpAndSettle();
 
-    // Volume slider exists
+    // Volume menu button exists in header
     expect(find.byTooltip('Volume: 80%'), findsOneWidget);
     expect(AudioEngine.instance.isMuted, isFalse);
 
-    // Tap mute button
-    await tester.tap(find.byTooltip('Mute Audio'));
+    // Tap volume button to open popup menu
+    await tester.tap(find.byKey(const Key('volume_menu_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('volume_menu_mute_button')), findsOneWidget);
+    expect(find.byKey(const Key('volume_menu_slider')), findsOneWidget);
+
+    // Tap mute button inside popup
+    await tester.tap(find.byKey(const Key('volume_menu_mute_button')));
     await tester.pumpAndSettle();
     expect(AudioEngine.instance.isMuted, isTrue);
     expect(find.byTooltip('Volume: 0%'), findsOneWidget);
 
-    // Tap unmute
-    await tester.tap(find.byTooltip('Unmute Audio'));
+    // Tap unmute inside popup
+    await tester.tap(find.byKey(const Key('volume_menu_mute_button')));
     await tester.pumpAndSettle();
     expect(AudioEngine.instance.isMuted, isFalse);
     expect(find.byTooltip('Volume: 80%'), findsOneWidget);
@@ -688,6 +697,647 @@ void main() {
       expect(find.text('Lobby: Room ABCD'), findsOneWidget);
       expect(find.text('Copy Link'), findsOneWidget);
       expect(find.text('Start Match'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Android TV mode applies 5% overscan padding and fits 1080p TV viewport',
+    (WidgetTester tester) async {
+      TvMode.setDebugOverride(true);
+      addTearDown(() => TvMode.setDebugOverride(null));
+      PackageInfo.setMockInitialValues(
+        appName: 'sieve',
+        packageName: 'com.example.sieve',
+        version: '3.2.0',
+        buildNumber: '6',
+        buildSignature: '',
+      );
+
+      tester.view.physicalSize = const Size(960, 540);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(const SieveApp());
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      final paddingFinder = find.byKey(const Key('tv_overscan_padding'));
+      expect(paddingFinder, findsOneWidget);
+      final padding = tester.widget<Padding>(paddingFinder);
+      expect(
+        padding.padding,
+        const EdgeInsets.symmetric(horizontal: 48.0, vertical: 27.0),
+      );
+
+      // Play button is autofocused on TV launch
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'play_pause_button',
+      );
+    },
+  );
+
+  testWidgets(
+    'Android TV D-pad arrows navigate when paused and Play focuses Guess Next',
+    (WidgetTester tester) async {
+      TvMode.setDebugOverride(true);
+      addTearDown(() => TvMode.setDebugOverride(null));
+      PackageInfo.setMockInitialValues(
+        appName: 'sieve',
+        packageName: 'com.example.sieve',
+        version: '3.2.0',
+        buildNumber: '6',
+        buildSignature: '',
+      );
+
+      tester.view.physicalSize = const Size(960, 540);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(const SieveApp());
+      await tester.pumpAndSettle();
+
+      // While paused, arrowRight moves focus instead of changing tempo
+      expect(find.byTooltip('Tempo: 1.0 Hz (60 BPM)'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Tempo: 1.0 Hz (60 BPM)'), findsOneWidget);
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        isNot('play_pause_button'),
+      );
+
+      // Starting playback focuses the Guess Next button
+      await tester.sendKeyEvent(LogicalKeyboardKey.mediaPlayPause);
+      await tester.pump();
+      await tester.pump();
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'guess_next_button',
+      );
+
+      // Pressing Select triggers Guess Next immediately
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pump();
+      expect(find.text('Guessed #1'), findsOneWidget);
+
+      // Pause cleanly before teardown
+      await tester.sendKeyEvent(LogicalKeyboardKey.mediaPlayPause);
+      await tester.pump();
+    },
+  );
+
+  testWidgets(
+    'Android TV compact mode puts tempo in popup menu that dismisses on Select',
+    (WidgetTester tester) async {
+      TvMode.setDebugOverride(true);
+      addTearDown(() => TvMode.setDebugOverride(null));
+      PackageInfo.setMockInitialValues(
+        appName: 'sieve',
+        packageName: 'com.example.sieve',
+        version: '3.2.0',
+        buildNumber: '6',
+        buildSignature: '',
+      );
+
+      tester.view.physicalSize = const Size(960, 540);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(const SieveApp());
+      await tester.pumpAndSettle();
+
+      // Compact mode hides inline tempo slider and shows tempo menu button
+      // to the left of Restart
+      expect(find.byKey(const Key('tempo_slider')), findsNothing);
+      expect(find.byKey(const Key('tempo_menu_button')), findsOneWidget);
+      final tempoX = tester.getCenter(find.byKey(const Key('tempo_menu_button'))).dx;
+      final restartX = tester.getCenter(find.byIcon(Icons.replay)).dx;
+      expect(tempoX, lessThan(restartX));
+
+      // Open Tempo popup via tap/select
+      await tester.tap(find.byKey(const Key('tempo_menu_button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('tempo_popup_slider')), findsOneWidget);
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'tempo_popup_slider',
+      );
+
+      // Right arrow adjusts tempo from 1.0 Hz to 1.2 Hz
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('1.2 Hz'), findsAtLeast(1));
+
+      // Select dismisses the tempo popup
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('tempo_popup_slider')), findsNothing);
+      expect(find.byTooltip('Tempo: 1.2 Hz (72 BPM)'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Android TV D-pad navigates right from Volume button to Multiplayer button',
+    (WidgetTester tester) async {
+      TvMode.setDebugOverride(true);
+      addTearDown(() => TvMode.setDebugOverride(null));
+
+      tester.view.physicalSize = const Size(960, 540);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(const SieveApp());
+      await tester.pumpAndSettle();
+
+      // Focus the Volume button and press Right arrow
+      final volumeIcon = tester.element(
+        find.descendant(
+          of: find.byKey(const Key('volume_menu_button')),
+          matching: find.byType(Icon),
+        ),
+      );
+      Focus.of(volumeIcon).requestFocus();
+      await tester.pumpAndSettle();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+
+      // Pressing Select should open the Multiplayer dialog (next button right)
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(find.text('Multiplayer Challenge'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Tall non-TV display shows inline tempo slider when 4+ grid rows fit',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1200, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(const SieveApp());
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('tempo_slider')), findsOneWidget);
+      expect(find.byKey(const Key('tempo_menu_button')), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Android TV top-row down arrow navigates directly to Play/Pause button',
+    (WidgetTester tester) async {
+      TvMode.setDebugOverride(true);
+      addTearDown(() => TvMode.setDebugOverride(null));
+      PackageInfo.setMockInitialValues(
+        appName: 'sieve',
+        packageName: 'com.example.sieve',
+        version: '3.2.0',
+        buildNumber: '6',
+        buildSignature: '',
+      );
+
+      tester.view.physicalSize = const Size(960, 540);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(const SieveApp());
+      await tester.pumpAndSettle();
+
+      // Focus a top-row button (Volume)
+      final volumeIcon = tester.element(
+        find.descendant(
+          of: find.byKey(const Key('volume_menu_button')),
+          matching: find.byType(Icon),
+        ),
+      );
+      Focus.of(volumeIcon).requestFocus();
+      await tester.pumpAndSettle();
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        isNot('play_pause_button'),
+      );
+
+      // Press Down from the top row -> jumps directly to Play/Pause
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'play_pause_button',
+      );
+    },
+  );
+
+  testWidgets(
+    'Android TV help dialog scrolls with D-pad, switches pages, and prints plain URLs',
+    (WidgetTester tester) async {
+      TvMode.setDebugOverride(true);
+      addTearDown(() => TvMode.setDebugOverride(null));
+      PackageInfo.setMockInitialValues(
+        appName: 'sieve',
+        packageName: 'com.example.sieve',
+        version: '3.2.0',
+        buildNumber: '6',
+        buildSignature: '',
+      );
+
+      // Verify plain-URL formatting strips anchor tags and prints URLs
+      final formatted = HtmlDocViewer.formatHtmlForTv(
+        '<p>Read <a href="https://en.wikipedia.org/wiki/Sieve">Wikipedia</a> '
+        'or <a href="https://www.gchouse.org">www.gchouse.org</a> or '
+        '<a href="analogy.html">Audio-Visual Analogy</a>.</p>',
+      );
+      expect(formatted, isNot(contains('<a ')));
+      expect(
+        formatted,
+        contains('Wikipedia (https://en.wikipedia.org/wiki/Sieve)'),
+      );
+      expect(formatted, contains('https://www.gchouse.org'));
+      expect(formatted, contains('Audio-Visual Analogy'));
+
+      tester.view.physicalSize = const Size(960, 540);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(const SieveApp());
+      await tester.pumpAndSettle();
+
+      // Clear rootBundle cache so assets loaded in earlier FakeAsync zones
+      // resolve cleanly in this test's zone.
+      rootBundle.clear();
+      addTearDown(rootBundle.clear);
+
+      // Open About & Help dialog
+      await tester.tap(find.byTooltip('About & Help'));
+      await tester.pumpAndSettle();
+
+      // Scroll area is autofocused on TV
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'help_doc_scroll');
+
+      // Right arrow jumps to the dialog action buttons so another page can be selected
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        isNot('help_doc_scroll'),
+      );
+
+      // Activate focused page button (Harmonic Analogy)
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(find.text('Audio-Visual Analogy'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Compact hero bar is single-row on TV and Stats dialog autofocuses Close',
+    (WidgetTester tester) async {
+      TvMode.setDebugOverride(true);
+      addTearDown(() => TvMode.setDebugOverride(null));
+
+      tester.view.physicalSize = const Size(960, 540);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(const SieveApp());
+      await tester.pumpAndSettle();
+
+      // Single-row compact hero bar is used on TV
+      expect(find.byKey(const Key('compact_hero_row')), findsOneWidget);
+
+      // Open Stats dialog -> Close button is autofocused
+      await tester.tap(find.byTooltip('Player Stats & Records'));
+      await tester.pumpAndSettle();
+      expect(find.text('Player Stats & Records'), findsOneWidget);
+      final closeBtn = tester.element(
+        find.descendant(
+          of: find.byKey(const Key('stats_close_button')),
+          matching: find.text('Close'),
+        ),
+      );
+      expect(Focus.of(closeBtn).hasFocus, isTrue);
+
+      // Select dismisses Stats dialog immediately
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(find.text('Player Stats & Records'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Multiplayer Host name defaults to device name, persists, and navigates to Create Room',
+    (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      TvMode.setDebugOverride(true);
+      TvMode.setDeviceNameOverride('Living Room TV');
+      addTearDown(() {
+        TvMode.setDebugOverride(null);
+        TvMode.setDeviceNameOverride(null);
+      });
+
+      tester.view.physicalSize = const Size(960, 540);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(const SieveApp());
+      await tester.pumpAndSettle();
+
+      // Open Multiplayer dialog and switch to Host Room tab
+      await tester.tap(find.byTooltip('Multiplayer Match'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Host Room'));
+      await tester.pumpAndSettle();
+
+      // Host screen name is pre-filled with device name
+      final hostField = tester.widget<TextField>(
+        find.byKey(const Key('host_name_field')),
+      );
+      expect(hostField.controller?.text, 'Living Room TV');
+
+      // Submitting host name moves focus to Create New Room button
+      await tester.enterText(
+        find.byKey(const Key('host_name_field')),
+        'Family TV',
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'create_room_btn',
+      );
+
+      // D-pad Down from host name field also moves focus to Create New Room
+      hostField.focusNode?.requestFocus();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'create_room_btn',
+      );
+
+      // Persisted host name is restored on next dialog open
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('multiplayer_host_name'), 'Family TV');
+    },
+  );
+
+  testWidgets(
+    'Android TV rightmost buttons navigate Right to grid scrollbar and Left back to Play/Pause',
+    (WidgetTester tester) async {
+      TvMode.setDebugOverride(true);
+      addTearDown(() => TvMode.setDebugOverride(null));
+
+      tester.view.physicalSize = const Size(960, 540);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(const SieveApp());
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('tv_grid_scrollbar')), findsOneWidget);
+
+      // Focus bottom-right Game Rules button and press Right -> focuses grid scrollbar
+      final helpIcon = tester.element(
+        find.descendant(
+          of: find.byKey(const Key('game_rules_help_button')),
+          matching: find.byType(Icon),
+        ),
+      );
+      Focus.of(helpIcon).requestFocus();
+      await tester.pumpAndSettle();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'grid_scrollbar');
+
+      // Down/Up arrows scroll without leaving the grid scrollbar
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'grid_scrollbar');
+
+      // Left arrow from grid scrollbar jumps directly to Play/Pause
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'play_pause_button',
+      );
+
+      // Focus top-right Language button and press Right -> also focuses grid scrollbar
+      final langIcon = tester.element(
+        find.descendant(
+          of: find.byKey(const Key('language_menu_button')),
+          matching: find.byType(Icon),
+        ),
+      );
+      Focus.of(langIcon).requestFocus();
+      await tester.pumpAndSettle();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'grid_scrollbar');
+    },
+  );
+
+  testWidgets(
+    'Android TV exhaustive D-pad traversal reaches every top-bar and bottom-bar control',
+    (WidgetTester tester) async {
+      TvMode.setDebugOverride(true);
+      addTearDown(() => TvMode.setDebugOverride(null));
+
+      tester.view.physicalSize = const Size(1200, 675);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(const SieveApp());
+      await tester.pumpAndSettle();
+
+      bool isFocused(Finder finder) {
+        final node = Focus.of(tester.element(finder));
+        return node.hasFocus;
+      }
+
+      // 1. Start on Play/Pause
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'play_pause_button',
+      );
+
+      // Walk LEFT across Restart -> Tempo
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      expect(
+        isFocused(find.byIcon(Icons.replay)),
+        isTrue,
+        reason: 'Left from Play should focus Restart',
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      expect(
+        isFocused(
+          find.descendant(
+            of: find.byKey(const Key('tempo_menu_button')),
+            matching: find.byType(Icon),
+          ),
+        ),
+        isTrue,
+        reason: 'Left from Restart should focus Tempo',
+      );
+
+      // Walk RIGHT across Restart -> Play -> Step -> Guess Next -> Stats -> Game Rules -> Grid Scrollbar
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(isFocused(find.byIcon(Icons.replay)), isTrue);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'play_pause_button',
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(
+        isFocused(find.byIcon(Icons.skip_next)),
+        isTrue,
+        reason: 'Right from Play should focus Step',
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'guess_next_button',
+        reason: 'Right from Step should focus Guess Next',
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(
+        isFocused(find.byIcon(Icons.leaderboard_rounded)),
+        isTrue,
+        reason: 'Right from Guess Next should focus Stats',
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(
+        isFocused(
+          find.descendant(
+            of: find.byKey(const Key('game_rules_help_button')),
+            matching: find.byType(Icon),
+          ),
+        ),
+        isTrue,
+        reason: 'Right from Stats should focus Game Rules',
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'grid_scrollbar',
+        reason: 'Right from Game Rules should focus Grid Scrollbar',
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'play_pause_button',
+        reason: 'Left from Grid Scrollbar should focus Play/Pause',
+      );
+
+      // 2. Walk across entire Top Row: Harmonics -> Volume -> Multiplayer -> Theme -> About -> Language -> Grid Scrollbar
+      final harmonicsText = tester.element(
+        find.descendant(
+          of: find.byKey(const Key('harmonics_toggle_button')),
+          matching: find.text('Harmonics'),
+        ),
+      );
+      Focus.of(harmonicsText).requestFocus();
+      await tester.pumpAndSettle();
+      expect(Focus.of(harmonicsText).hasFocus, isTrue);
+
+      // Single Right press from Harmonics should land directly on Volume (no double focus stop on Checkbox!)
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(
+        isFocused(
+          find.descendant(
+            of: find.byKey(const Key('volume_menu_button')),
+            matching: find.byType(Icon),
+          ),
+        ),
+        isTrue,
+        reason: 'Right from Harmonics should land directly on Volume',
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(
+        isFocused(find.byIcon(Icons.groups_rounded)),
+        isTrue,
+        reason: 'Right from Volume should focus Multiplayer',
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(
+        isFocused(find.byIcon(Icons.light_mode_outlined)) ||
+            isFocused(find.byIcon(Icons.dark_mode_outlined)),
+        isTrue,
+        reason: 'Right from Multiplayer should focus Theme toggle',
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(
+        isFocused(
+          find.descendant(
+            of: find.byType(AppBar),
+            matching: find.byIcon(Icons.help_outline),
+          ),
+        ),
+        isTrue,
+        reason: 'Right from Theme should focus About & Help',
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(
+        isFocused(
+          find.descendant(
+            of: find.byKey(const Key('language_menu_button')),
+            matching: find.byType(Icon),
+          ),
+        ),
+        isTrue,
+        reason: 'Right from About & Help should focus Language',
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'grid_scrollbar',
+        reason: 'Right from Language should focus Grid Scrollbar',
+      );
     },
   );
 }
