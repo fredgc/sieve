@@ -1,12 +1,12 @@
 {
-    "name": "sieve",
-    "short_name": "sieve",
+    "name": "Sieve of Eratosthenes",
+    "short_name": "Sieve",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#380C59",
-    "theme_color": "#D4C2FC",
-    "description": "A new Flutter project.",
-    "orientation": "portrait-primary",
+    "theme_color": "#7B2CBF",
+    "description": "Interactive Sieve of Eratosthenes audio-visual math game and prime number rhythm visualizer.",
+    "orientation": "any",
     "prefer_related_applications": false,
     "icons": [
         {

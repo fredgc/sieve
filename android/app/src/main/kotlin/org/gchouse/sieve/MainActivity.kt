@@ -1,9 +1,14 @@
 package org.gchouse.sieve
 
+import android.app.UiModeManager
+import android.content.Context
+import android.content.res.Configuration
 import android.media.AudioAttributes
 import android.media.SoundPool
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import io.flutter.FlutterInjector
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -13,6 +18,7 @@ import java.util.concurrent.ConcurrentHashMap
 class MainActivity : FlutterActivity() {
     companion object {
         private const val AUDIO_CHANNEL = "org.gchouse.sieve/audio"
+        private const val PLATFORM_CHANNEL = "org.gchouse.sieve/platform"
         private val PIANO_ANCHORS = listOf("C3", "G3", "C4", "E4", "C5", "A5", "C6")
     }
 
@@ -60,6 +66,28 @@ class MainActivity : FlutterActivity() {
                     "stopAll" -> {
                         stopAllStreams()
                         result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PLATFORM_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "isAndroidTv" -> {
+                        val uiModeManager =
+                            getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+                        val isTv = uiModeManager?.currentModeType ==
+                            Configuration.UI_MODE_TYPE_TELEVISION
+                        result.success(isTv)
+                    }
+                    "getDeviceName" -> {
+                        val deviceName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
+                            Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME)
+                        } else {
+                            null
+                        }
+                        result.success(deviceName?.takeIf { it.isNotBlank() } ?: Build.MODEL)
                     }
                     else -> result.notImplemented()
                 }

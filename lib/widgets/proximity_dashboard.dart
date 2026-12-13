@@ -10,12 +10,14 @@ class ProximityDashboard extends StatelessWidget {
   final List<int> discoveredPrimes;
   final double fractionalN;
   final Function(int prime)? onPrimeSelected;
+  final bool compact;
 
   const ProximityDashboard({
     super.key,
     required this.discoveredPrimes,
     required this.fractionalN,
     this.onPrimeSelected,
+    this.compact = false,
   });
 
   @override
@@ -31,7 +33,10 @@ class ProximityDashboard extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 10 : 12,
+        vertical: compact ? 5 : 8,
+      ),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF140824) : const Color(0xFFFAF7FD),
         borderRadius: BorderRadius.circular(14),
@@ -88,14 +93,14 @@ class ProximityDashboard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          SizedBox(height: compact ? 4 : 6),
           LayoutBuilder(
             builder: (context, constraints) {
-              const double spacing = 5.0;
-              const double runSpacing = 4.0;
-              const double targetTightWidth = 104.0;
+              final double spacing = compact ? 4.0 : 5.0;
+              final double runSpacing = compact ? 3.0 : 4.0;
+              final double targetTightWidth = compact ? 84.0 : 104.0;
 
-              // Tight width: enough for 5-digit prime, note name, and percent
+              // Tight width: enough for prime, note name, and percent
               int columns =
                   ((constraints.maxWidth + spacing) /
                           (targetTightWidth + spacing))
@@ -104,10 +109,10 @@ class ProximityDashboard extends StatelessWidget {
 
               final itemWidth =
                   (constraints.maxWidth - ((columns - 1) * spacing)) / columns;
-              const double itemHeight = 24.0;
+              final double itemHeight = compact ? 16.0 : 24.0;
 
               return ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 125),
+                constraints: BoxConstraints(maxHeight: compact ? 76 : 125),
                 child: SingleChildScrollView(
                   child: Wrap(
                     spacing: spacing,
@@ -175,77 +180,89 @@ class ProximityDashboard extends StatelessWidget {
                                 ),
                               ),
                               // Label & info - tight single row
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 5,
-                                ),
-                                child: Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  crossAxisAlignment: CrossAxisAlignment.center,
-                                  children: [
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 3.5,
-                                            vertical: 1,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: color,
-                                            borderRadius: BorderRadius.circular(
-                                              3,
+                              Center(
+                                child: Padding(
+                                  padding: EdgeInsets.symmetric(
+                                    horizontal: compact ? 3.5 : 5,
+                                  ),
+                                  child: Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.center,
+                                    children: [
+                                      Flexible(
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Container(
+                                              padding: EdgeInsets.symmetric(
+                                                horizontal: compact ? 3.0 : 3.5,
+                                                vertical: compact ? 0.5 : 1,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: color,
+                                                borderRadius:
+                                                    BorderRadius.circular(3),
+                                              ),
+                                              child: Text(
+                                                '$prime',
+                                                style: TextStyle(
+                                                  color: isDark
+                                                      ? Colors.black
+                                                      : Colors.white,
+                                                  fontWeight: FontWeight.bold,
+                                                  fontSize: 9.5,
+                                                  height: 1.05,
+                                                ),
+                                              ),
                                             ),
-                                          ),
-                                          child: Text(
-                                            '$prime',
-                                            style: TextStyle(
-                                              color: isDark
-                                                  ? Colors.black
-                                                  : Colors.white,
-                                              fontWeight: FontWeight.bold,
-                                              fontSize: 9.5,
-                                              height: 1.1,
-                                            ),
-                                          ),
+                                            if (showChord) ...[
+                                              const SizedBox(width: 2.5),
+                                              Flexible(
+                                                child: Text(
+                                                  note.noteName,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    color: isDark
+                                                        ? Colors.white
+                                                              .withValues(
+                                                                alpha: 0.9,
+                                                              )
+                                                        : const Color(
+                                                            0xFF1F1135,
+                                                          ),
+                                                    fontSize: 9.5,
+                                                    fontWeight: FontWeight.w600,
+                                                    height: 1.05,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ],
                                         ),
-                                        if (showChord) ...[
-                                          const SizedBox(width: 3),
-                                          Text(
-                                            note.noteName,
-                                            style: TextStyle(
-                                              color: isDark
-                                                  ? Colors.white.withValues(
-                                                      alpha: 0.9,
-                                                    )
-                                                  : const Color(0xFF1F1135),
-                                              fontSize: 9.5,
-                                              fontWeight: FontWeight.w600,
-                                              height: 1.1,
-                                            ),
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                    Text(
-                                      '${(proximity * 100).toInt()}%',
-                                      style: TextStyle(
-                                        color: isPeak
-                                            ? (isDark
-                                                ? Colors.white
-                                                : const Color(0xFF6B21A8))
-                                            : (isDark
-                                                ? Colors.white70
-                                                : const Color(0xFF5A4974)),
-                                        fontSize: 9.0,
-                                        fontWeight: isPeak
-                                            ? FontWeight.bold
-                                            : FontWeight.normal,
-                                        height: 1.1,
                                       ),
-                                    ),
-                                  ],
+                                      const SizedBox(width: 2),
+                                      Text(
+                                        '${(proximity * 100).toInt()}%',
+                                        style: TextStyle(
+                                          color: isPeak
+                                              ? (isDark
+                                                    ? Colors.white
+                                                    : const Color(0xFF6B21A8))
+                                              : (isDark
+                                                    ? Colors.white70
+                                                    : const Color(0xFF5A4974)),
+                                          fontSize: 9.0,
+                                          fontWeight: isPeak
+                                              ? FontWeight.bold
+                                              : FontWeight.normal,
+                                          height: 1.05,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ],

@@ -15,6 +15,7 @@ import 'models/game_stats.dart';
 import 'models/harmonic_palette.dart';
 import 'models/multiplayer_engine.dart';
 import 'models/sieve_engine.dart';
+import 'models/tv_mode.dart';
 import 'l10n/l10n_extension.dart';
 import 'widgets/about_dialog.dart';
 import 'models/theme_controller.dart';
@@ -41,6 +42,7 @@ void main() async {
   }
   await LocaleController.initialize();
   await ThemeController.initialize();
+  await TvMode.initialize();
   runApp(const SieveApp());
 }
 
@@ -56,6 +58,16 @@ ThemeData buildSieveTheme(Brightness brightness) {
   final baseTextTheme = brightness == Brightness.dark
       ? ThemeData.dark().textTheme
       : ThemeData.light().textTheme;
+  final focusRingColor = brightness == Brightness.dark
+      ? const Color(0xFFFFD166)
+      : const Color(0xFF7B2CBF);
+  final focusSide = WidgetStateProperty.resolveWith<BorderSide?>((states) {
+    if (states.contains(WidgetState.focused)) {
+      return BorderSide(color: focusRingColor, width: 3.0);
+    }
+    return null;
+  });
+
   return ThemeData(
     brightness: brightness,
     colorScheme: colorScheme,
@@ -64,7 +76,19 @@ ThemeData buildSieveTheme(Brightness brightness) {
       style: ElevatedButton.styleFrom(
         backgroundColor: colorScheme.primaryContainer,
         foregroundColor: colorScheme.onPrimaryContainer,
-      ),
+      ).copyWith(side: focusSide),
+    ),
+    iconButtonTheme: IconButtonThemeData(
+      style: ButtonStyle(side: focusSide),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: ButtonStyle(side: focusSide),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: ButtonStyle(side: focusSide),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: ButtonStyle(side: focusSide),
     ),
     textTheme: GoogleFonts.interTextTheme(baseTextTheme),
   );
@@ -121,6 +145,21 @@ class _SieveHomeScreenState extends State<SieveHomeScreen>
   late final SieveEngine _engine;
   late final BeatClock _clock;
   final ScrollController _gridScrollController = ScrollController();
+  final FocusNode _playPauseFocusNode = FocusNode(
+    debugLabel: 'play_pause_button',
+  );
+  final FocusNode _guessNextFocusNode = FocusNode(
+    debugLabel: 'guess_next_button',
+  );
+  late final FocusNode _tempoSliderFocusNode = FocusNode(
+    debugLabel: 'tempo_slider',
+    onKeyEvent: _handleTempoSliderKeyEvent,
+  );
+  late final FocusNode _gridScrollFocusNode = FocusNode(
+    debugLabel: 'grid_scrollbar',
+    onKeyEvent: _handleGridScrollKeyEvent,
+  );
+  bool _gridScrollFocused = false;
   double _fractionalN = 0.0;
   SieveNumber? _currentSieveNumber;
   int? _flashNumber;
@@ -211,6 +250,7 @@ class _SieveHomeScreenState extends State<SieveHomeScreen>
               }
               _clock.start();
             });
+            _focusGuessNextIfTv();
           } else {
             // Check drift (> 1.5 beats) for guest
             if (!MultiplayerEngine.instance.isHost &&
@@ -246,6 +286,15 @@ class _SieveHomeScreenState extends State<SieveHomeScreen>
     });
   }
 
+  void _focusGuessNextIfTv() {
+    if (!TvMode.isTv) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _clock.isPlaying) {
+        _guessNextFocusNode.requestFocus();
+      }
+    });
+  }
+
   void _togglePlayPause() {
     if (MultiplayerEngine.instance.isInRoom) {
       if (!MultiplayerEngine.instance.isHost) {
@@ -273,6 +322,7 @@ class _SieveHomeScreenState extends State<SieveHomeScreen>
         setState(() {
           _clock.start();
         });
+        _focusGuessNextIfTv();
       }
       return;
     }
@@ -281,6 +331,9 @@ class _SieveHomeScreenState extends State<SieveHomeScreen>
     setState(() {
       _clock.toggle();
     });
+    if (_clock.isPlaying) {
+      _focusGuessNextIfTv();
+    }
   }
 
   void _resetSieve() {
@@ -413,6 +466,369 @@ class _SieveHomeScreenState extends State<SieveHomeScreen>
     }
   }
 
+  KeyEventResult _handleRightmostButtonKeyEvent(FocusNode node, KeyEvent event) {
+    if (!TvMode.isTv || event is! KeyDownEvent) {
+      return KeyEventResult.ignored;
+    }
+    if (ModalRoute.of(context)?.isCurrent != true) {
+      return KeyEventResult.ignored;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+      _gridScrollFocusNode.requestFocus();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  KeyEventResult _handleGridScrollKeyEvent(FocusNode node, KeyEvent event) {
+    if (!TvMode.isTv || event is! KeyDownEvent) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.arrowUp) {
+      _scrollGridBy(-68.0);
+      return KeyEventResult.handled;
+    } else if (key == LogicalKeyboardKey.arrowDown) {
+      _scrollGridBy(68.0);
+      return KeyEventResult.handled;
+    } else if (key == LogicalKeyboardKey.arrowLeft) {
+      _playPauseFocusNode.requestFocus();
+      return KeyEventResult.handled;
+    } else if (key == LogicalKeyboardKey.arrowRight) {
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  KeyEventResult _handleTopRowKeyEvent(FocusNode node, KeyEvent event) {
+    if (!TvMode.isTv || event is! KeyDownEvent) {
+      return KeyEventResult.ignored;
+    }
+    if (ModalRoute.of(context)?.isCurrent != true) {
+      return KeyEventResult.ignored;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+      _playPauseFocusNode.requestFocus();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  KeyEventResult _handleTempoSliderKeyEvent(FocusNode node, KeyEvent event) {
+    if (!TvMode.isTv || event is! KeyDownEvent) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.arrowUp) {
+      _playPauseFocusNode.requestFocus();
+      return KeyEventResult.handled;
+    } else if (key == LogicalKeyboardKey.arrowDown) {
+      node.focusInDirection(TraversalDirection.down);
+      return KeyEventResult.handled;
+    } else if (key == LogicalKeyboardKey.arrowLeft ||
+        key == LogicalKeyboardKey.arrowRight) {
+      if (!MultiplayerEngine.instance.isInRoom ||
+          MultiplayerEngine.instance.isHost) {
+        final delta = key == LogicalKeyboardKey.arrowRight ? 0.2 : -0.2;
+        _updateTempo(_clock.speedHz + delta);
+      }
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  Future<void> _showVolumeDialog(BuildContext context) async {
+    final l10n = context.l10n;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final sliderFocusNode = FocusNode(debugLabel: 'volume_menu_slider');
+
+    await showDialog<void>(
+      context: context,
+      barrierColor: Colors.black26,
+      builder: (dialogCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            sliderFocusNode.onKeyEvent = (node, event) {
+              if (event is! KeyDownEvent) return KeyEventResult.ignored;
+              final key = event.logicalKey;
+              if (key == LogicalKeyboardKey.select ||
+                  key == LogicalKeyboardKey.enter) {
+                Navigator.of(dialogCtx).pop();
+                return KeyEventResult.handled;
+              }
+              if (!TvMode.isTv) return KeyEventResult.ignored;
+              if (key == LogicalKeyboardKey.arrowUp) {
+                node.focusInDirection(TraversalDirection.up);
+                return KeyEventResult.handled;
+              } else if (key == LogicalKeyboardKey.arrowDown) {
+                node.focusInDirection(TraversalDirection.down);
+                return KeyEventResult.handled;
+              } else if (key == LogicalKeyboardKey.arrowLeft ||
+                  key == LogicalKeyboardKey.arrowRight) {
+                AudioEngine.instance.initOrResume();
+                final currentVol = AudioEngine.instance.isMuted
+                    ? 0.0
+                    : AudioEngine.instance.volume;
+                final delta = key == LogicalKeyboardKey.arrowRight ? 0.1 : -0.1;
+                setState(() {
+                  AudioEngine.instance.setVolume(
+                    (currentVol + delta).clamp(0.0, 1.0),
+                  );
+                });
+                setDialogState(() {});
+                return KeyEventResult.handled;
+              }
+              return KeyEventResult.ignored;
+            };
+
+            final volumePct = (AudioEngine.instance.isMuted
+                    ? 0
+                    : (AudioEngine.instance.volume * 100))
+                .round();
+
+            return Dialog(
+              backgroundColor: isDark ? const Color(0xFF1E152A) : Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: BorderSide(
+                  color: isDark
+                      ? const Color(0xFF531183)
+                      : const Color(0xFFC7B7E5),
+                  width: 1.5,
+                ),
+              ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 280),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      TextButton.icon(
+                        key: const Key('volume_menu_mute_button'),
+                        autofocus: true,
+                        icon: Icon(
+                          AudioEngine.instance.isMuted
+                              ? Icons.volume_off
+                              : Icons.volume_up,
+                          size: 20,
+                          color: isDark
+                              ? const Color(0xFFD4C2FC)
+                              : const Color(0xFF5B21B6),
+                        ),
+                        label: Text(
+                          AudioEngine.instance.isMuted
+                              ? l10n.unmuteAudioTooltip
+                              : l10n.muteAudioTooltip,
+                          style: TextStyle(
+                            color: isDark
+                                ? const Color(0xFFE0D0FF)
+                                : const Color(0xFF2E1065),
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        onPressed: () {
+                          AudioEngine.instance.initOrResume();
+                          setState(() {
+                            AudioEngine.instance.toggleMute();
+                          });
+                          setDialogState(() {});
+                        },
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        l10n.volumeTooltip(volumePct),
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: isDark
+                              ? const Color(0xFFD4C2FC)
+                              : const Color(0xFF5B21B6),
+                        ),
+                      ),
+                      SliderTheme(
+                        data: SliderTheme.of(ctx).copyWith(
+                          trackHeight: 4,
+                          thumbShape: const RoundSliderThumbShape(
+                            enabledThumbRadius: 8,
+                          ),
+                          overlayShape: const RoundSliderOverlayShape(
+                            overlayRadius: 14,
+                          ),
+                          activeTrackColor: isDark
+                              ? const Color(0xFF9D4EDD)
+                              : const Color(0xFF7B2CBF),
+                          inactiveTrackColor: isDark
+                              ? const Color(0xFF380C59)
+                              : const Color(0xFFD1C4E9),
+                          thumbColor: isDark
+                              ? const Color(0xFFD4C2FC)
+                              : const Color(0xFF5B21B6),
+                        ),
+                        child: Slider(
+                          key: const Key('volume_menu_slider'),
+                          focusNode: sliderFocusNode,
+                          value: AudioEngine.instance.isMuted
+                              ? 0.0
+                              : AudioEngine.instance.volume,
+                          min: 0.0,
+                          max: 1.0,
+                          onChanged: (val) {
+                            AudioEngine.instance.initOrResume();
+                            setState(() {
+                              AudioEngine.instance.setVolume(val);
+                            });
+                            setDialogState(() {});
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    sliderFocusNode.dispose();
+  }
+
+  Future<void> _showTempoDialog(BuildContext context) async {
+    final l10n = context.l10n;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final sliderFocusNode = FocusNode(debugLabel: 'tempo_popup_slider');
+
+    await showDialog<void>(
+      context: context,
+      barrierColor: Colors.black26,
+      builder: (dialogCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            final isGuest =
+                MultiplayerEngine.instance.isInRoom &&
+                !MultiplayerEngine.instance.isHost;
+
+            sliderFocusNode.onKeyEvent = (node, event) {
+              if (event is! KeyDownEvent) return KeyEventResult.ignored;
+              final key = event.logicalKey;
+              if (key == LogicalKeyboardKey.select ||
+                  key == LogicalKeyboardKey.enter) {
+                Navigator.of(dialogCtx).pop();
+                return KeyEventResult.handled;
+              }
+              if (key == LogicalKeyboardKey.arrowLeft ||
+                  key == LogicalKeyboardKey.arrowRight) {
+                if (!isGuest) {
+                  final delta =
+                      key == LogicalKeyboardKey.arrowRight ? 0.2 : -0.2;
+                  _updateTempo(_clock.speedHz + delta);
+                  setDialogState(() {});
+                }
+                return KeyEventResult.handled;
+              }
+              if (key == LogicalKeyboardKey.arrowUp ||
+                  key == LogicalKeyboardKey.arrowDown) {
+                return KeyEventResult.handled;
+              }
+              return KeyEventResult.ignored;
+            };
+
+            final hzStr = _clock.speedHz.toStringAsFixed(1);
+            final bpm = (_clock.speedHz * 60).toInt();
+            final label =
+                '${l10n.tempoDisplay(hzStr, bpm)}'
+                '${isGuest ? l10n.tempoHostSuffix : ''}';
+
+            return Dialog(
+              backgroundColor: isDark ? const Color(0xFF1E152A) : Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: BorderSide(
+                  color: isDark
+                      ? const Color(0xFF531183)
+                      : const Color(0xFFC7B7E5),
+                  width: 1.5,
+                ),
+              ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 360),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 14,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.speed,
+                            size: 20,
+                            color: isDark
+                                ? const Color(0xFFD4C2FC)
+                                : const Color(0xFF5B21B6),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              label,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: isDark
+                                    ? const Color(0xFFE0D0FF)
+                                    : const Color(0xFF2E1065),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Slider(
+                        key: const Key('tempo_popup_slider'),
+                        focusNode: sliderFocusNode,
+                        autofocus: true,
+                        value: _clock.speedHz,
+                        min: 0.2,
+                        max: 5.0,
+                        divisions: 24,
+                        activeColor: isGuest
+                            ? Colors.white30
+                            : (isDark
+                                  ? const Color(0xFF9D4EDD)
+                                  : const Color(0xFF7B2CBF)),
+                        inactiveColor: isDark
+                            ? const Color(0xFF380C59)
+                            : const Color(0xFFD1C4E9),
+                        onChanged: isGuest
+                            ? null
+                            : (val) {
+                                _updateTempo(val);
+                                setDialogState(() {});
+                              },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    sliderFocusNode.dispose();
+  }
+
   bool _handleKeyEvent(KeyEvent event) {
     if (event is! KeyDownEvent) return false;
     if (!mounted) return false;
@@ -420,12 +836,26 @@ class _SieveHomeScreenState extends State<SieveHomeScreen>
     if (ModalRoute.of(context)?.isCurrent != true) return false;
 
     final key = event.logicalKey;
-    if (key == LogicalKeyboardKey.keyP) {
+    if (key == LogicalKeyboardKey.keyP ||
+        key == LogicalKeyboardKey.mediaPlayPause) {
       _togglePlayPause();
+      return true;
+    } else if (key == LogicalKeyboardKey.mediaPlay) {
+      if (!_clock.isPlaying) {
+        _togglePlayPause();
+      }
+      return true;
+    } else if (key == LogicalKeyboardKey.mediaPause) {
+      if (_clock.isPlaying) {
+        _togglePlayPause();
+      }
       return true;
     } else if (key == LogicalKeyboardKey.space) {
       _onGuessPressed();
       return true;
+    } else if (TvMode.isTv) {
+      // On Android TV, let D-pad arrow keys drive standard focus traversal.
+      return false;
     } else if (key == LogicalKeyboardKey.arrowLeft) {
       if (!MultiplayerEngine.instance.isInRoom ||
           MultiplayerEngine.instance.isHost) {
@@ -536,6 +966,10 @@ class _SieveHomeScreenState extends State<SieveHomeScreen>
   void dispose() {
     _multiplayerSub?.cancel();
     HardwareKeyboard.instance.removeHandler(_handleKeyEvent);
+    _playPauseFocusNode.dispose();
+    _guessNextFocusNode.dispose();
+    _tempoSliderFocusNode.dispose();
+    _gridScrollFocusNode.dispose();
     _gridScrollController.dispose();
     _clock.dispose();
     super.dispose();
@@ -581,7 +1015,10 @@ class _SieveHomeScreenState extends State<SieveHomeScreen>
   }
 
   bool _isNarrow(BuildContext context, AppLocalizations l10n, bool isDark) {
-    final screenWidth = MediaQuery.sizeOf(context).width;
+    final rawWidth = MediaQuery.sizeOf(context).width;
+    final screenWidth = TvMode.isTv
+        ? rawWidth * (1.0 - 2 * TvMode.overscanFraction)
+        : rawWidth;
     final titleWidth = _measureSingleLineWidth(
       context,
       l10n.appTitle,
@@ -593,9 +1030,9 @@ class _SieveHomeScreenState extends State<SieveHomeScreen>
       _harmonicsLabelStyle(context, isDark),
     );
     final leaveRoomWidth = MultiplayerEngine.instance.isInRoom ? 48.0 : 0.0;
-    // Title spacing + icon + gap + tool/utility action icons & slider.
+    // Title spacing + icon + gap + tool/utility action icons.
     final requiredSingleRowWidth =
-        72.0 + titleWidth + 378.0 + harmonicsLabelWidth + leaveRoomWidth;
+        72.0 + titleWidth + 344.0 + harmonicsLabelWidth + leaveRoomWidth;
     return screenWidth < requiredSingleRowWidth;
   }
 
@@ -659,20 +1096,27 @@ class _SieveHomeScreenState extends State<SieveHomeScreen>
         message: AudioEngine.instance.playHarmonics
             ? l10n.harmonicsOffTooltip
             : l10n.harmonicsOnTooltip,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(8),
-          onTap: () {
+        child: TextButton(
+          key: const Key('harmonics_toggle_button'),
+          style: TextButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            minimumSize: const Size(0, 36),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+            ),
+          ),
+          onPressed: () {
             AudioEngine.instance.initOrResume();
             setState(() {
               AudioEngine.instance.toggleHarmonics();
             });
           },
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Checkbox(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ExcludeFocus(
+                child: Checkbox(
                   semanticLabel: l10n.harmonicsLabel,
                   value: AudioEngine.instance.playHarmonics,
                   activeColor: const Color(0xFF9D4EDD),
@@ -692,23 +1136,26 @@ class _SieveHomeScreenState extends State<SieveHomeScreen>
                     });
                   },
                 ),
-                const SizedBox(width: 2),
-                Text(
-                  l10n.harmonicsLabel,
-                  style: TextStyle(
-                    color: isDark
-                        ? const Color(0xFFD4C2FC)
-                        : const Color(0xFF5B21B6),
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
+              ),
+              const SizedBox(width: 2),
+              Text(
+                l10n.harmonicsLabel,
+                style: TextStyle(
+                  color: isDark
+                      ? const Color(0xFFD4C2FC)
+                      : const Color(0xFF5B21B6),
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
+      // Volume & Mute Popup Button (plain IconButton so TV D-pad left/right
+      // traverses naturally across the top bar)
       IconButton(
+        key: const Key('volume_menu_button'),
         icon: Icon(
           AudioEngine.instance.isMuted || AudioEngine.instance.volume == 0
               ? Icons.volume_off
@@ -717,56 +1164,16 @@ class _SieveHomeScreenState extends State<SieveHomeScreen>
                     : Icons.volume_up),
           color: isDark ? const Color(0xFFD4C2FC) : const Color(0xFF5B21B6),
         ),
-        tooltip: AudioEngine.instance.isMuted
-            ? l10n.unmuteAudioTooltip
-            : l10n.muteAudioTooltip,
-        onPressed: () {
-          AudioEngine.instance.initOrResume();
-          setState(() {
-            AudioEngine.instance.toggleMute();
-          });
-        },
-      ),
-      // Master Volume Slider
-      Tooltip(
-        message: l10n.volumeTooltip(
+        tooltip: l10n.volumeTooltip(
           (AudioEngine.instance.isMuted
                   ? 0
                   : (AudioEngine.instance.volume * 100))
               .round(),
         ),
-        child: SizedBox(
-          width: 74,
-          child: SliderTheme(
-            data: SliderTheme.of(context).copyWith(
-              trackHeight: 3.5,
-              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-              overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
-              activeTrackColor: isDark
-                  ? const Color(0xFF9D4EDD)
-                  : const Color(0xFF7B2CBF),
-              inactiveTrackColor: isDark
-                  ? const Color(0xFF380C59)
-                  : const Color(0xFFD1C4E9),
-              thumbColor: isDark
-                  ? const Color(0xFFD4C2FC)
-                  : const Color(0xFF5B21B6),
-            ),
-            child: Slider(
-              value: AudioEngine.instance.isMuted
-                  ? 0.0
-                  : AudioEngine.instance.volume,
-              min: 0.0,
-              max: 1.0,
-              onChanged: (val) {
-                AudioEngine.instance.initOrResume();
-                setState(() {
-                  AudioEngine.instance.setVolume(val);
-                });
-              },
-            ),
-          ),
-        ),
+        onPressed: () {
+          AudioEngine.instance.initOrResume();
+          _showVolumeDialog(context);
+        },
       ),
       IconButton(
         icon: Icon(
@@ -781,6 +1188,7 @@ class _SieveHomeScreenState extends State<SieveHomeScreen>
             setState(() {
               _clock.start();
             });
+            _focusGuessNextIfTv();
           },
         ),
       ),
@@ -822,30 +1230,35 @@ class _SieveHomeScreenState extends State<SieveHomeScreen>
   }
 
   Widget _buildLanguageAction(AppLocalizations l10n, bool isDark) {
-    return PopupMenuButton<Locale>(
-      icon: Icon(
-        Icons.language_rounded,
-        color: isDark ? const Color(0xFFD4C2FC) : const Color(0xFF5B21B6),
-      ),
-      tooltip: l10n.switchLanguageTooltip,
-      initialValue:
-          LocaleController.currentLocale.value ?? LocaleController.autoLocale,
-      onSelected: (loc) => LocaleController.setLocale(loc),
-      itemBuilder: (context) => [
-        CheckedPopupMenuItem<Locale>(
-          value: LocaleController.autoLocale,
-          checked: LocaleController.currentLocale.value == null,
-          child: Text(l10n.languageAuto),
+    return Focus(
+      skipTraversal: true,
+      onKeyEvent: _handleRightmostButtonKeyEvent,
+      child: PopupMenuButton<Locale>(
+        key: const Key('language_menu_button'),
+        icon: Icon(
+          Icons.language_rounded,
+          color: isDark ? const Color(0xFFD4C2FC) : const Color(0xFF5B21B6),
         ),
-        for (final locale in LocaleController.supportedLocales)
+        tooltip: l10n.switchLanguageTooltip,
+        initialValue:
+            LocaleController.currentLocale.value ?? LocaleController.autoLocale,
+        onSelected: (loc) => LocaleController.setLocale(loc),
+        itemBuilder: (context) => [
           CheckedPopupMenuItem<Locale>(
-            value: locale,
-            checked:
-                LocaleController.currentLocale.value?.languageCode ==
-                locale.languageCode,
-            child: Text(LocaleController.languageDisplayName(locale)),
+            value: LocaleController.autoLocale,
+            checked: LocaleController.currentLocale.value == null,
+            child: Text(l10n.languageAuto),
           ),
-      ],
+          for (final locale in LocaleController.supportedLocales)
+            CheckedPopupMenuItem<Locale>(
+              value: locale,
+              checked:
+                  LocaleController.currentLocale.value?.languageCode ==
+                  locale.languageCode,
+              child: Text(LocaleController.languageDisplayName(locale)),
+            ),
+        ],
+      ),
     );
   }
 
@@ -853,6 +1266,7 @@ class _SieveHomeScreenState extends State<SieveHomeScreen>
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isTv = TvMode.isTv;
     final isNarrow = _isNarrow(context, l10n, isDark);
     final headerBgColor =
         isDark ? const Color(0xFF160B29) : const Color(0xFFEDE7F6);
@@ -874,21 +1288,30 @@ class _SieveHomeScreenState extends State<SieveHomeScreen>
       heroTitle = '$currentInt';
     }
 
-    return Scaffold(
+    final scaffold = Scaffold(
       appBar: AppBar(
         backgroundColor: headerBgColor,
         elevation: 0,
         title: _buildAppTitle(context, l10n, isDark),
         actions: [
-          if (!isNarrow) ...[
-            ..._buildHeaderToolActions(context, l10n, isDark),
-            _buildThemeAction(l10n, isDark),
-            _buildHelpAction(context, l10n, isDark),
-            _buildLanguageAction(l10n, isDark),
-          ] else ...[
-            _buildHelpAction(context, l10n, isDark),
-          ],
-          const SizedBox(width: 8),
+          Focus(
+            skipTraversal: true,
+            onKeyEvent: _handleTopRowKeyEvent,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (!isNarrow) ...[
+                  ..._buildHeaderToolActions(context, l10n, isDark),
+                  _buildThemeAction(l10n, isDark),
+                  _buildHelpAction(context, l10n, isDark),
+                  _buildLanguageAction(l10n, isDark),
+                ] else ...[
+                  _buildHelpAction(context, l10n, isDark),
+                ],
+                const SizedBox(width: 8),
+              ],
+            ),
+          ),
         ],
       ),
       body: SafeArea(
@@ -913,13 +1336,17 @@ class _SieveHomeScreenState extends State<SieveHomeScreen>
                   alignment: Alignment.centerLeft,
                   child: SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        ..._buildHeaderToolActions(context, l10n, isDark),
-                        _buildThemeAction(l10n, isDark),
-                        _buildLanguageAction(l10n, isDark),
-                      ],
+                    child: Focus(
+                      skipTraversal: true,
+                      onKeyEvent: _handleTopRowKeyEvent,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          ..._buildHeaderToolActions(context, l10n, isDark),
+                          _buildThemeAction(l10n, isDark),
+                          _buildLanguageAction(l10n, isDark),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -928,11 +1355,239 @@ class _SieveHomeScreenState extends State<SieveHomeScreen>
               child: LayoutBuilder(
           builder: (context, constraints) {
             final textScale = MediaQuery.textScalerOf(context).scale(1.0);
-            final isTall = constraints.maxHeight >= (650 * textScale);
+            final isTall = isTv || constraints.maxHeight >= (650 * textScale);
+
+            // 4 rows of NumberGrid (62px + 6px spacing = 68px/row) + padding.
+            const double minFourRowGridHeight = 4 * 68.0 + 14.0;
+            final double estimatedFullChromeHeight =
+                16.0 + // outer vertical padding
+                88.0 + // hero spotlight
+                (MultiplayerEngine.instance.isInRoom ? 68.0 : 0.0) +
+                26.0 + // number grid header + gap
+                (_engine.discoveredPrimes.isNotEmpty ? 96.0 : 0.0) +
+                150.0; // full controls bar with inline tempo slider
+            final bool isCompactVertical =
+                isTv ||
+                (constraints.maxHeight - estimatedFullChromeHeight) <
+                    minFourRowGridHeight;
+
+            final heroTitleText = Text(
+              heroTitle,
+              textAlign: isCompactVertical ? TextAlign.left : TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: isCompactVertical ? 22 : 32,
+                fontWeight: FontWeight.w900,
+                color: activeNumber?.isPrime == true
+                    ? (isDark
+                          ? const Color(0xFFFFD166)
+                          : const Color(0xFFB45309))
+                    : (currentInt < 2
+                          ? (isDark
+                                ? const Color(0xFFD4C2FC)
+                                : const Color(0xFF5B21B6))
+                          : (isDark
+                                ? Colors.white
+                                : const Color(0xFF1E152A))),
+                shadows: [
+                  Shadow(
+                    color: activeNumber?.isPrime == true
+                        ? (isDark
+                              ? const Color(
+                                  0xFFFFD166,
+                                ).withValues(alpha: 0.8)
+                              : const Color(0xFFFDE68A))
+                        : (isDark ? Colors.black54 : Colors.transparent),
+                    blurRadius: isDark ? 12 : 0,
+                  ),
+                ],
+              ),
+            );
+
+            Widget? heroDetailWidget;
+            if (currentInt == 0) {
+              heroDetailWidget = Text(
+                l10n.countingBeginsAtZero,
+                maxLines: isCompactVertical ? 1 : null,
+                overflow: isCompactVertical
+                    ? TextOverflow.ellipsis
+                    : TextOverflow.visible,
+                style: TextStyle(
+                  color: isDark ? Colors.white60 : const Color(0xFF4B5563),
+                  fontSize: 12,
+                ),
+                textAlign:
+                    isCompactVertical ? TextAlign.right : TextAlign.center,
+              );
+            } else if (currentInt == 1) {
+              heroDetailWidget = Text(
+                l10n.nextNumberIsTwo,
+                maxLines: isCompactVertical ? 1 : null,
+                overflow: isCompactVertical
+                    ? TextOverflow.ellipsis
+                    : TextOverflow.visible,
+                style: TextStyle(
+                  color: isDark
+                      ? const Color(0xFF06D6A0)
+                      : const Color(0xFF059669),
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
+                textAlign:
+                    isCompactVertical ? TextAlign.right : TextAlign.center,
+              );
+            } else if (activeNumber != null && activeNumber.isPrime) {
+              final primeChildren = [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? const Color(0xFFFFD166)
+                        : const Color(0xFFFEF3C7),
+                    borderRadius: BorderRadius.circular(5),
+                  ),
+                  child: Text(
+                    l10n.primeNumberBadge,
+                    style: TextStyle(
+                      color: isDark ? Colors.black : const Color(0xFF92400E),
+                      fontWeight: FontWeight.w900,
+                      fontSize: 10,
+                      letterSpacing: 0.6,
+                    ),
+                  ),
+                ),
+                Chip(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  backgroundColor: HarmonicPalette.getColor(
+                    currentInt,
+                    isDark: isDark,
+                  ).withValues(alpha: isDark ? 0.25 : 0.15),
+                  side: BorderSide(
+                    color: HarmonicPalette.getColor(
+                      currentInt,
+                      isDark: isDark,
+                    ),
+                  ),
+                  avatar: CircleAvatar(
+                    backgroundColor: HarmonicPalette.getColor(
+                      currentInt,
+                      isDark: isDark,
+                    ),
+                    child: Text(
+                      '$currentInt',
+                      style: TextStyle(
+                        color: isDark ? Colors.black : Colors.white,
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  label: Builder(
+                    builder: (context) {
+                      final note = HarmonicPalette.getNote(currentInt);
+                      final freq = note.frequency.toStringAsFixed(1);
+                      return Text(
+                        'Note: ${note.noteName} ($freq Hz)',
+                        style: TextStyle(
+                          color: HarmonicPalette.getColor(
+                            currentInt,
+                            isDark: isDark,
+                          ),
+                          fontWeight: FontWeight.bold,
+                          fontSize: 11,
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ];
+              heroDetailWidget = isCompactVertical
+                  ? SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          primeChildren[0],
+                          const SizedBox(width: 6),
+                          primeChildren[1],
+                        ],
+                      ),
+                    )
+                  : Wrap(
+                      spacing: 8,
+                      alignment: WrapAlignment.center,
+                      children: primeChildren,
+                    );
+            } else if (activeNumber != null &&
+                activeNumber.factors.isNotEmpty) {
+              final factorChips = activeNumber.factors.map((f) {
+                final color = HarmonicPalette.getColor(
+                  f.prime,
+                  isDark: isDark,
+                );
+                final note = HarmonicPalette.getNote(f.prime);
+                return Chip(
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  backgroundColor: color.withValues(
+                    alpha: isDark ? 0.2 : 0.12,
+                  ),
+                  side: BorderSide(color: color),
+                  avatar: CircleAvatar(
+                    backgroundColor: color,
+                    child: Text(
+                      '${f.prime}',
+                      style: TextStyle(
+                        color: isDark ? Colors.black : Colors.white,
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  label: Text(
+                    '${f.toSuperscript()} (${note.noteName})',
+                    style: TextStyle(
+                      color: color,
+                      fontWeight: FontWeight.bold,
+                      fontSize: 11,
+                    ),
+                  ),
+                );
+              }).toList();
+              heroDetailWidget = isCompactVertical
+                  ? SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (int i = 0; i < factorChips.length; i++) ...[
+                            if (i > 0) const SizedBox(width: 6),
+                            factorChips[i],
+                          ],
+                        ],
+                      ),
+                    )
+                  : Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      alignment: WrapAlignment.center,
+                      children: factorChips,
+                    );
+            }
 
             final heroSpotlight = AnimatedContainer(
               duration: const Duration(milliseconds: 150),
-              padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
+              padding: EdgeInsets.symmetric(
+                vertical: isCompactVertical ? 6 : 14,
+                horizontal: 16,
+              ),
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   colors: isFlashing
@@ -989,184 +1644,32 @@ class _SieveHomeScreenState extends State<SieveHomeScreen>
                   ),
                 ],
               ),
-              child: Column(
-                children: [
-                  Text(
-                    heroTitle,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 32,
-                      fontWeight: FontWeight.w900,
-                      color: activeNumber?.isPrime == true
-                          ? (isDark
-                                ? const Color(0xFFFFD166)
-                                : const Color(0xFFB45309))
-                          : (currentInt < 2
-                                ? (isDark
-                                      ? const Color(0xFFD4C2FC)
-                                      : const Color(0xFF5B21B6))
-                                : (isDark
-                                      ? Colors.white
-                                      : const Color(0xFF1E152A))),
-                      shadows: [
-                        Shadow(
-                          color: activeNumber?.isPrime == true
-                              ? (isDark
-                                    ? const Color(
-                                        0xFFFFD166,
-                                      ).withValues(alpha: 0.8)
-                                    : const Color(0xFFFDE68A))
-                              : (isDark ? Colors.black54 : Colors.transparent),
-                          blurRadius: isDark ? 12 : 0,
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  if (currentInt == 0) ...[
-                    Text(
-                      l10n.countingBeginsAtZero,
-                      style: TextStyle(
-                        color:
-                            isDark ? Colors.white60 : const Color(0xFF4B5563),
-                        fontSize: 12,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                  ] else if (currentInt == 1) ...[
-                    Text(
-                      l10n.nextNumberIsTwo,
-                      style: TextStyle(
-                        color: isDark
-                            ? const Color(0xFF06D6A0)
-                            : const Color(0xFF059669),
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                  ] else if (activeNumber != null && activeNumber.isPrime) ...[
-                    Wrap(
-                      spacing: 8,
-                      alignment: WrapAlignment.center,
+              child: isCompactVertical
+                  ? Row(
+                      key: const Key('compact_hero_row'),
+                      crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: isDark
-                                ? const Color(0xFFFFD166)
-                                : const Color(0xFFFEF3C7),
-                            borderRadius: BorderRadius.circular(5),
-                          ),
-                          child: Text(
-                            l10n.primeNumberBadge,
-                            style: TextStyle(
-                              color: isDark
-                                  ? Colors.black
-                                  : const Color(0xFF92400E),
-                              fontWeight: FontWeight.w900,
-                              fontSize: 10,
-                              letterSpacing: 0.6,
+                        Flexible(child: heroTitleText),
+                        if (heroDetailWidget != null) ...[
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerRight,
+                              child: heroDetailWidget,
                             ),
                           ),
-                        ),
-                        Chip(
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          visualDensity: VisualDensity.compact,
-                          backgroundColor: HarmonicPalette.getColor(
-                            currentInt,
-                            isDark: isDark,
-                          ).withValues(alpha: isDark ? 0.25 : 0.15),
-                          side: BorderSide(
-                            color: HarmonicPalette.getColor(
-                              currentInt,
-                              isDark: isDark,
-                            ),
-                          ),
-                          avatar: CircleAvatar(
-                            backgroundColor: HarmonicPalette.getColor(
-                              currentInt,
-                              isDark: isDark,
-                            ),
-                            child: Text(
-                              '$currentInt',
-                              style: TextStyle(
-                                color: isDark ? Colors.black : Colors.white,
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                          label: Builder(
-                            builder: (context) {
-                              final note =
-                                  HarmonicPalette.getNote(currentInt);
-                              final freq =
-                                  note.frequency.toStringAsFixed(1);
-                              return Text(
-                                'Note: ${note.noteName} ($freq Hz)',
-                                style: TextStyle(
-                                  color: HarmonicPalette.getColor(
-                                    currentInt,
-                                    isDark: isDark,
-                                  ),
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 11,
-                                ),
-                              );
-                            },
-                          ),
-                        ),
+                        ],
+                      ],
+                    )
+                  : Column(
+                      children: [
+                        heroTitleText,
+                        if (heroDetailWidget != null) ...[
+                          const SizedBox(height: 6),
+                          heroDetailWidget,
+                        ],
                       ],
                     ),
-                  ] else if (activeNumber != null &&
-                      activeNumber.factors.isNotEmpty) ...[
-                    // Show factor composition chips if there is room
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      alignment: WrapAlignment.center,
-                      children: activeNumber.factors.map((f) {
-                        final color = HarmonicPalette.getColor(
-                          f.prime,
-                          isDark: isDark,
-                        );
-                        final note = HarmonicPalette.getNote(f.prime);
-                        return Chip(
-                          padding: const EdgeInsets.symmetric(horizontal: 2),
-                          visualDensity: VisualDensity.compact,
-                          backgroundColor: color.withValues(
-                            alpha: isDark ? 0.2 : 0.12,
-                          ),
-                          side: BorderSide(color: color),
-                          avatar: CircleAvatar(
-                            backgroundColor: color,
-                            child: Text(
-                              '${f.prime}',
-                              style: TextStyle(
-                                color: isDark ? Colors.black : Colors.white,
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                          label: Text(
-                            '${f.toSuperscript()} (${note.noteName})',
-                            style: TextStyle(
-                              color: color,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 11,
-                            ),
-                          ),
-                        );
-                      }).toList(),
-                    ),
-                  ],
-                ],
-              ),
             );
 
             final numberGridHeader = Row(
@@ -1216,7 +1719,10 @@ class _SieveHomeScreenState extends State<SieveHomeScreen>
             final isGuessedForNext = _pendingGuessNumber == targetNextInt;
 
             final controlsWidget = Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              padding: EdgeInsets.symmetric(
+                horizontal: isCompactVertical ? 10 : 14,
+                vertical: isCompactVertical ? 8 : 10,
+              ),
               decoration: BoxDecoration(
                 color: isDark ? const Color(0xFF1A0E2E) : Colors.white,
                 borderRadius: BorderRadius.circular(16),
@@ -1232,7 +1738,7 @@ class _SieveHomeScreenState extends State<SieveHomeScreen>
                   Wrap(
                     alignment: WrapAlignment.center,
                     crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 10,
+                    spacing: isCompactVertical ? 6 : 10,
                     runSpacing: 8,
                     children: [
                       if (MultiplayerEngine.instance.isInRoom &&
@@ -1316,6 +1822,26 @@ class _SieveHomeScreenState extends State<SieveHomeScreen>
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
+                            if (isCompactVertical) ...[
+                              IconButton.filled(
+                                key: const Key('tempo_menu_button'),
+                                onPressed: () => _showTempoDialog(context),
+                                icon: const Icon(Icons.speed),
+                                tooltip: l10n.tempoDisplay(
+                                  _clock.speedHz.toStringAsFixed(1),
+                                  (_clock.speedHz * 60).toInt(),
+                                ),
+                                style: IconButton.styleFrom(
+                                  backgroundColor: isDark
+                                      ? const Color(0xFF380C59)
+                                      : const Color(0xFFEDE7F6),
+                                  foregroundColor: isDark
+                                      ? const Color(0xFFD4C2FC)
+                                      : const Color(0xFF5B21B6),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                            ],
                             IconButton.filled(
                               onPressed: _resetSieve,
                               icon: const Icon(Icons.replay),
@@ -1331,8 +1857,10 @@ class _SieveHomeScreenState extends State<SieveHomeScreen>
                                     : const Color(0xFF5B21B6),
                               ),
                             ),
-                            const SizedBox(width: 10),
+                            SizedBox(width: isCompactVertical ? 6 : 10),
                             IconButton.filled(
+                              focusNode: _playPauseFocusNode,
+                              autofocus: isTv,
                               iconSize: 34,
                               onPressed: _togglePlayPause,
                               icon: Icon(
@@ -1349,7 +1877,7 @@ class _SieveHomeScreenState extends State<SieveHomeScreen>
                                 padding: const EdgeInsets.all(10),
                               ),
                             ),
-                            const SizedBox(width: 10),
+                            SizedBox(width: isCompactVertical ? 6 : 10),
                             IconButton.filled(
                               onPressed: _stepForward,
                               icon: const Icon(Icons.skip_next),
@@ -1390,6 +1918,8 @@ class _SieveHomeScreenState extends State<SieveHomeScreen>
                                   ? l10n.cancelGuessTooltip(targetNextInt)
                                   : l10n.guessNextTooltip(targetNextInt),
                               child: FilledButton.icon(
+                                key: const Key('guess_next_button'),
+                                focusNode: _guessNextFocusNode,
                                 onPressed: _onGuessPressed,
                                 icon: Icon(
                                   isGuessedForNext
@@ -1419,6 +1949,19 @@ class _SieveHomeScreenState extends State<SieveHomeScreen>
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(10),
                                   ),
+                                ).copyWith(
+                                  side: WidgetStateProperty.resolveWith<
+                                      BorderSide?>((states) {
+                                    if (states.contains(WidgetState.focused)) {
+                                      return BorderSide(
+                                        color: isDark
+                                            ? Colors.white
+                                            : const Color(0xFF1E152A),
+                                        width: 3.0,
+                                      );
+                                    }
+                                    return null;
+                                  }),
                                 ),
                               ),
                             ),
@@ -1578,94 +2121,103 @@ class _SieveHomeScreenState extends State<SieveHomeScreen>
                               ),
                             ),
                             // Game Explanation & Rules Help Button
-                            IconButton(
-                              icon: Icon(
-                                Icons.help_outline,
-                                color: isDark
-                                    ? const Color(0xFFD4C2FC)
-                                    : const Color(0xFF5B21B6),
-                                size: 20,
+                            Focus(
+                              skipTraversal: true,
+                              onKeyEvent: _handleRightmostButtonKeyEvent,
+                              child: IconButton(
+                                key: const Key('game_rules_help_button'),
+                                icon: Icon(
+                                  Icons.help_outline,
+                                  color: isDark
+                                      ? const Color(0xFFD4C2FC)
+                                      : const Color(0xFF5B21B6),
+                                  size: 20,
+                                ),
+                                tooltip: l10n.gameHelpTooltip,
+                                onPressed: () => showGameRulesDialog(context),
                               ),
-                              tooltip: l10n.gameHelpTooltip,
-                              onPressed: () => showGameRulesDialog(context),
                             ),
                           ],
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 10),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.speed,
-                            size: 18,
-                            color: isDark
-                                ? const Color(0xFFD4C2FC)
-                                : const Color(0xFF5B21B6),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Tooltip(
-                              message:
-                                  (MultiplayerEngine.instance.isInRoom &&
-                                      !MultiplayerEngine.instance.isHost)
-                                  ? l10n.tempoSyncTooltip
-                                  : l10n.tempoTooltip,
-                              child: Builder(
-                                builder: (context) {
-                                  final isGuest =
-                                      MultiplayerEngine.instance.isInRoom &&
-                                      !MultiplayerEngine.instance.isHost;
-                                  final hzStr =
-                                      _clock.speedHz.toStringAsFixed(1);
-                                  final bpm = (_clock.speedHz * 60).toInt();
-                                  final base = l10n.tempoDisplay(hzStr, bpm);
-                                  final suffix =
-                                      isGuest ? l10n.tempoHostSuffix : '';
-                                  return Text(
-                                    '$base$suffix',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: isDark
-                                          ? const Color(0xFFD4C2FC)
-                                          : const Color(0xFF5B21B6),
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
-                                  );
-                                },
+                  if (!isCompactVertical) ...[
+                    const SizedBox(height: 10),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.speed,
+                              size: 18,
+                              color: isDark
+                                  ? const Color(0xFFD4C2FC)
+                                  : const Color(0xFF5B21B6),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Tooltip(
+                                message:
+                                    (MultiplayerEngine.instance.isInRoom &&
+                                        !MultiplayerEngine.instance.isHost)
+                                    ? l10n.tempoSyncTooltip
+                                    : l10n.tempoTooltip,
+                                child: Builder(
+                                  builder: (context) {
+                                    final isGuest =
+                                        MultiplayerEngine.instance.isInRoom &&
+                                        !MultiplayerEngine.instance.isHost;
+                                    final hzStr =
+                                        _clock.speedHz.toStringAsFixed(1);
+                                    final bpm = (_clock.speedHz * 60).toInt();
+                                    final base = l10n.tempoDisplay(hzStr, bpm);
+                                    final suffix =
+                                        isGuest ? l10n.tempoHostSuffix : '';
+                                    return Text(
+                                      '$base$suffix',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: isDark
+                                            ? const Color(0xFFD4C2FC)
+                                            : const Color(0xFF5B21B6),
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                      overflow: TextOverflow.ellipsis,
+                                    );
+                                  },
+                                ),
                               ),
                             ),
-                          ),
-                        ],
-                      ),
-                      Slider(
-                        value: _clock.speedHz,
-                        min: 0.2,
-                        max: 5.0,
-                        divisions: 24,
-                        activeColor:
-                            (MultiplayerEngine.instance.isInRoom &&
-                                !MultiplayerEngine.instance.isHost)
-                            ? Colors.white30
-                            : (isDark
-                                  ? const Color(0xFF9D4EDD)
-                                  : const Color(0xFF7B2CBF)),
-                        inactiveColor: isDark
-                            ? const Color(0xFF380C59)
-                            : const Color(0xFFD1C4E9),
-                        onChanged:
-                            (MultiplayerEngine.instance.isInRoom &&
-                                !MultiplayerEngine.instance.isHost)
-                            ? null
-                            : (val) => _updateTempo(val),
-                      ),
-                    ],
-                  ),
+                          ],
+                        ),
+                        Slider(
+                          key: const Key('tempo_slider'),
+                          focusNode: _tempoSliderFocusNode,
+                          value: _clock.speedHz,
+                          min: 0.2,
+                          max: 5.0,
+                          divisions: 24,
+                          activeColor:
+                              (MultiplayerEngine.instance.isInRoom &&
+                                  !MultiplayerEngine.instance.isHost)
+                              ? Colors.white30
+                              : (isDark
+                                    ? const Color(0xFF9D4EDD)
+                                    : const Color(0xFF7B2CBF)),
+                          inactiveColor: isDark
+                              ? const Color(0xFF380C59)
+                              : const Color(0xFFD1C4E9),
+                          onChanged:
+                              (MultiplayerEngine.instance.isInRoom &&
+                                  !MultiplayerEngine.instance.isHost)
+                              ? null
+                              : (val) => _updateTempo(val),
+                        ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             );
@@ -1674,6 +2226,7 @@ class _SieveHomeScreenState extends State<SieveHomeScreen>
                 ? ProximityDashboard(
                     discoveredPrimes: _engine.discoveredPrimes,
                     fractionalN: _fractionalN,
+                    compact: isCompactVertical,
                     onPrimeSelected: (p) {
                       AudioEngine.instance.initOrResume();
                       final numData = _engine.getPlayedNumber(p);
@@ -1684,6 +2237,96 @@ class _SieveHomeScreenState extends State<SieveHomeScreen>
                     },
                   )
                 : null;
+
+            final Widget gridAreaWidget = isTv
+                ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(child: gridWidget),
+                      const SizedBox(width: 6),
+                      Focus(
+                        focusNode: _gridScrollFocusNode,
+                        onFocusChange: (focused) {
+                          if (mounted) {
+                            setState(() => _gridScrollFocused = focused);
+                          }
+                        },
+                        child: AnimatedContainer(
+                          key: const Key('tv_grid_scrollbar'),
+                          duration: const Duration(milliseconds: 120),
+                          width: 24,
+                          decoration: BoxDecoration(
+                            color: _gridScrollFocused
+                                ? (isDark
+                                      ? const Color(0xFF380C59)
+                                      : const Color(0xFFEDE7F6))
+                                : (isDark
+                                      ? const Color(0xFF1A0E2E)
+                                      : const Color(0xFFF3F0F8)),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: _gridScrollFocused
+                                  ? (isDark
+                                        ? const Color(0xFFFFD166)
+                                        : const Color(0xFF7B2CBF))
+                                  : (isDark
+                                        ? const Color(0xFF380C59)
+                                        : const Color(0xFFD1C4E9)),
+                              width: _gridScrollFocused ? 2.5 : 1.0,
+                            ),
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.only(top: 6),
+                                child: Icon(
+                                  Icons.keyboard_arrow_up_rounded,
+                                  size: 16,
+                                  color: _gridScrollFocused
+                                      ? (isDark
+                                            ? const Color(0xFFFFD166)
+                                            : const Color(0xFF7B2CBF))
+                                      : (isDark
+                                            ? Colors.white38
+                                            : const Color(0xFF6B7280)),
+                                ),
+                              ),
+                              Container(
+                                width: 4,
+                                height: 32,
+                                decoration: BoxDecoration(
+                                  color: _gridScrollFocused
+                                      ? (isDark
+                                            ? const Color(0xFFFFD166)
+                                            : const Color(0xFF7B2CBF))
+                                      : (isDark
+                                            ? Colors.white24
+                                            : const Color(0xFFB39DDB)),
+                                  borderRadius: BorderRadius.circular(2),
+                                ),
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 6),
+                                child: Icon(
+                                  Icons.keyboard_arrow_down_rounded,
+                                  size: 16,
+                                  color: _gridScrollFocused
+                                      ? (isDark
+                                            ? const Color(0xFFFFD166)
+                                            : const Color(0xFF7B2CBF))
+                                      : (isDark
+                                            ? Colors.white38
+                                            : const Color(0xFF6B7280)),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  )
+                : gridWidget;
 
             if (isTall) {
               return Padding(
@@ -1701,7 +2344,7 @@ class _SieveHomeScreenState extends State<SieveHomeScreen>
                     ],
                     numberGridHeader,
                     const SizedBox(height: 4),
-                    Expanded(child: gridWidget),
+                    Expanded(child: gridAreaWidget),
                     if (proximityWidget != null) ...[
                       const SizedBox(height: 8),
                       proximityWidget,
@@ -1727,7 +2370,10 @@ class _SieveHomeScreenState extends State<SieveHomeScreen>
                     ],
                     numberGridHeader,
                     const SizedBox(height: 4),
-                    SizedBox(height: 260, child: gridWidget),
+                    SizedBox(
+                      height: isCompactVertical ? 220 : 260,
+                      child: gridWidget,
+                    ),
                     if (proximityWidget != null) ...[
                       const SizedBox(height: 8),
                       proximityWidget,
@@ -1744,6 +2390,37 @@ class _SieveHomeScreenState extends State<SieveHomeScreen>
         ],
         ),
       ),
+    );
+
+    Widget content = scaffold;
+    if (isTv) {
+      final screenSize = MediaQuery.sizeOf(context);
+      content = ColoredBox(
+        color: Theme.of(context).scaffoldBackgroundColor,
+        child: Padding(
+          key: const Key('tv_overscan_padding'),
+          padding: EdgeInsets.symmetric(
+            horizontal: screenSize.width * TvMode.overscanFraction,
+            vertical: screenSize.height * TvMode.overscanFraction,
+          ),
+          child: scaffold,
+        ),
+      );
+    }
+
+    return PopScope(
+      canPop: !(isTv && _clock.isPlaying),
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && isTv && _clock.isPlaying) {
+          _togglePlayPause();
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) {
+              _playPauseFocusNode.requestFocus();
+            }
+          });
+        }
+      },
+      child: content,
     );
   }
 }

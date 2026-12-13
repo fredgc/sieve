@@ -260,6 +260,22 @@ void showFactorInspector(BuildContext context, int number, SieveEngine engine) {
                 );
               }),
             const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                autofocus: true,
+                onPressed: () => Navigator.of(context).pop(),
+                child: Text(
+                  context.l10n.aboutDialogClose,
+                  style: TextStyle(
+                    color: isDark
+                        ? const Color(0xFFD4C2FC)
+                        : const Color(0xFF6B21A8),
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ),
           ],
         ),
       );

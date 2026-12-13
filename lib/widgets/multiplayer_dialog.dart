@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/multiplayer_engine.dart';
+import '../models/tv_mode.dart';
 import '../l10n/l10n_extension.dart';
 
 /// Shows the multiplayer lobby, join, and host dialog.
@@ -32,10 +34,20 @@ class MultiplayerDialog extends StatefulWidget {
 
 class _MultiplayerDialogState extends State<MultiplayerDialog>
     with SingleTickerProviderStateMixin {
+  static const String _prefHostNameKey = 'multiplayer_host_name';
+  static const String _prefJoinNameKey = 'multiplayer_join_name';
+
   late TabController _tabController;
   final TextEditingController _joinCodeController = TextEditingController();
   final TextEditingController _joinNameController = TextEditingController();
   final TextEditingController _hostNameController = TextEditingController();
+  final FocusNode _joinCodeFocusNode = FocusNode(debugLabel: 'join_code_field');
+  final FocusNode _joinNameFocusNode = FocusNode(debugLabel: 'join_name_field');
+  final FocusNode _joinRoomFocusNode = FocusNode(debugLabel: 'join_room_btn');
+  final FocusNode _hostNameFocusNode = FocusNode(debugLabel: 'host_name_field');
+  final FocusNode _createRoomFocusNode = FocusNode(
+    debugLabel: 'create_room_btn',
+  );
 
   bool _isLoading = false;
   String? _errorMessage;
@@ -48,7 +60,75 @@ class _MultiplayerDialogState extends State<MultiplayerDialog>
     if (widget.initialRoomCode != null && widget.initialRoomCode!.isNotEmpty) {
       _joinCodeController.text = widget.initialRoomCode!;
     }
+    _hostNameFocusNode.onKeyEvent = (node, event) {
+      if (!TvMode.isTv || event is! KeyDownEvent) {
+        return KeyEventResult.ignored;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+        _createRoomFocusNode.requestFocus();
+        return KeyEventResult.handled;
+      } else if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+        node.focusInDirection(TraversalDirection.up);
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    };
+    _joinCodeFocusNode.onKeyEvent = (node, event) {
+      if (!TvMode.isTv || event is! KeyDownEvent) {
+        return KeyEventResult.ignored;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+        _joinNameFocusNode.requestFocus();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    };
+    _joinNameFocusNode.onKeyEvent = (node, event) {
+      if (!TvMode.isTv || event is! KeyDownEvent) {
+        return KeyEventResult.ignored;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+        _joinRoomFocusNode.requestFocus();
+        return KeyEventResult.handled;
+      } else if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+        _joinCodeFocusNode.requestFocus();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    };
+    _loadSavedNames();
     _checkRejoinSession();
+  }
+
+  Future<void> _loadSavedNames() async {
+    String? savedHost;
+    String? savedJoin;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      savedHost = prefs.getString(_prefHostNameKey)?.trim();
+      savedJoin = prefs.getString(_prefJoinNameKey)?.trim();
+    } catch (_) {}
+
+    if (!mounted) return;
+    final defaultHost = (savedHost != null && savedHost.isNotEmpty)
+        ? savedHost
+        : (TvMode.deviceName ?? '');
+    if (_hostNameController.text.isEmpty && defaultHost.isNotEmpty) {
+      _hostNameController.text = defaultHost;
+    }
+    if (_joinNameController.text.isEmpty &&
+        savedJoin != null &&
+        savedJoin.isNotEmpty) {
+      _joinNameController.text = savedJoin;
+    }
+  }
+
+  Future<void> _saveName(String key, String name) async {
+    if (name.isEmpty) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(key, name);
+    } catch (_) {}
   }
 
   Future<void> _checkRejoinSession() async {
@@ -66,6 +146,11 @@ class _MultiplayerDialogState extends State<MultiplayerDialog>
     _joinCodeController.dispose();
     _joinNameController.dispose();
     _hostNameController.dispose();
+    _joinCodeFocusNode.dispose();
+    _joinNameFocusNode.dispose();
+    _joinRoomFocusNode.dispose();
+    _hostNameFocusNode.dispose();
+    _createRoomFocusNode.dispose();
     super.dispose();
   }
 
@@ -77,8 +162,9 @@ class _MultiplayerDialogState extends State<MultiplayerDialog>
 
     try {
       final name = _hostNameController.text.trim();
+      await _saveName(_prefHostNameKey, name);
       await MultiplayerEngine.instance.createRoom(
-        nickname: name.isEmpty ? 'Host' : name,
+        nickname: name.isEmpty ? (TvMode.deviceName ?? 'Host') : name,
       );
       if (mounted) {
         setState(() {
@@ -109,6 +195,7 @@ class _MultiplayerDialogState extends State<MultiplayerDialog>
 
     try {
       final name = _joinNameController.text.trim();
+      await _saveName(_prefJoinNameKey, name);
       await MultiplayerEngine.instance.joinRoom(
         roomCode: code,
         nickname: name.isEmpty ? 'Player' : name,
@@ -404,6 +491,7 @@ class _MultiplayerDialogState extends State<MultiplayerDialog>
               ),
               if (MultiplayerEngine.instance.isHost) ...[
                 ElevatedButton.icon(
+                  autofocus: TvMode.isTv,
                   onPressed: () {
                     Navigator.of(context).pop();
                     MultiplayerEngine.instance.startMatch();
@@ -418,6 +506,7 @@ class _MultiplayerDialogState extends State<MultiplayerDialog>
                 ),
               ] else ...[
                 TextButton(
+                  autofocus: TvMode.isTv,
                   onPressed: () => Navigator.of(context).pop(),
                   child: Text(
                     'Close Lobby',
@@ -485,7 +574,10 @@ class _MultiplayerDialogState extends State<MultiplayerDialog>
                   children: [
                     TextField(
                       controller: _joinCodeController,
+                      focusNode: _joinCodeFocusNode,
                       textCapitalization: TextCapitalization.characters,
+                      textInputAction: TextInputAction.next,
+                      onSubmitted: (_) => _joinNameFocusNode.requestFocus(),
                       maxLength: 4,
                       decoration: InputDecoration(
                         labelText: 'Room Code (4 Characters)',
@@ -506,6 +598,9 @@ class _MultiplayerDialogState extends State<MultiplayerDialog>
                     const SizedBox(height: 10),
                     TextField(
                       controller: _joinNameController,
+                      focusNode: _joinNameFocusNode,
+                      textInputAction: TextInputAction.done,
+                      onSubmitted: (_) => _joinRoomFocusNode.requestFocus(),
                       decoration: InputDecoration(
                         labelText: 'Screen Name / Nickname',
                         hintText: 'e.g. Alice',
@@ -523,6 +618,7 @@ class _MultiplayerDialogState extends State<MultiplayerDialog>
                     ),
                     const SizedBox(height: 14),
                     ElevatedButton(
+                      focusNode: _joinRoomFocusNode,
                       onPressed: _isLoading ? null : _handleJoinRoom,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: isDark
@@ -555,7 +651,18 @@ class _MultiplayerDialogState extends State<MultiplayerDialog>
                 child: Column(
                   children: [
                     TextField(
+                      key: const Key('host_name_field'),
                       controller: _hostNameController,
+                      focusNode: _hostNameFocusNode,
+                      textInputAction: TextInputAction.done,
+                      onSubmitted: (_) => _createRoomFocusNode.requestFocus(),
+                      onEditingComplete: () {
+                        _saveName(
+                          _prefHostNameKey,
+                          _hostNameController.text.trim(),
+                        );
+                        _createRoomFocusNode.requestFocus();
+                      },
                       decoration: InputDecoration(
                         labelText: 'Host Screen Name',
                         hintText: 'e.g. Room Master',
@@ -583,6 +690,8 @@ class _MultiplayerDialogState extends State<MultiplayerDialog>
                     ),
                     const SizedBox(height: 16),
                     ElevatedButton(
+                      key: const Key('create_room_button'),
+                      focusNode: _createRoomFocusNode,
                       onPressed: _isLoading ? null : _handleCreateRoom,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: const Color(0xFF7B2CBF),
@@ -634,17 +743,29 @@ class _MultiplayerDialogState extends State<MultiplayerDialog>
                 ),
               ),
               const SizedBox(height: 4),
-              SelectableText(
-                room.code,
-                style: TextStyle(
-                  fontSize: 34,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 4,
-                  color: isDark
-                      ? const Color(0xFFFFD166)
-                      : const Color(0xFFD97706),
-                ),
-              ),
+              TvMode.isTv
+                  ? Text(
+                      room.code,
+                      style: TextStyle(
+                        fontSize: 34,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 4,
+                        color: isDark
+                            ? const Color(0xFFFFD166)
+                            : const Color(0xFFD97706),
+                      ),
+                    )
+                  : SelectableText(
+                      room.code,
+                      style: TextStyle(
+                        fontSize: 34,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 4,
+                        color: isDark
+                            ? const Color(0xFFFFD166)
+                            : const Color(0xFFD97706),
+                      ),
+                    ),
             ],
           ),
         ),
@@ -689,11 +810,24 @@ class _MultiplayerDialogState extends State<MultiplayerDialog>
                     foregroundColor: isDark
                         ? const Color(0xFF00B4D8)
                         : const Color(0xFF0284C7),
-                    side: BorderSide(
-                      color: isDark
-                          ? const Color(0xFF00B4D8)
-                          : const Color(0xFF0284C7),
-                    ),
+                  ).copyWith(
+                    side: WidgetStateProperty.resolveWith<BorderSide?>((
+                      states,
+                    ) {
+                      if (states.contains(WidgetState.focused)) {
+                        return BorderSide(
+                          color: isDark
+                              ? const Color(0xFFFFD166)
+                              : const Color(0xFF7B2CBF),
+                          width: 3.0,
+                        );
+                      }
+                      return BorderSide(
+                        color: isDark
+                            ? const Color(0xFF00B4D8)
+                            : const Color(0xFF0284C7),
+                      );
+                    }),
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -715,13 +849,28 @@ class _MultiplayerDialogState extends State<MultiplayerDialog>
                       foregroundColor: room.isLocked
                           ? (isDark ? Colors.amber : const Color(0xFFD97706))
                           : (isDark ? Colors.white70 : const Color(0xFF4B5563)),
-                      side: BorderSide(
-                        color: room.isLocked
-                            ? (isDark ? Colors.amber : const Color(0xFFD97706))
-                            : (isDark
-                                ? Colors.white38
-                                : const Color(0xFFD1C4E9)),
-                      ),
+                    ).copyWith(
+                      side: WidgetStateProperty.resolveWith<BorderSide?>((
+                        states,
+                      ) {
+                        if (states.contains(WidgetState.focused)) {
+                          return BorderSide(
+                            color: isDark
+                                ? const Color(0xFFFFD166)
+                                : const Color(0xFF7B2CBF),
+                            width: 3.0,
+                          );
+                        }
+                        return BorderSide(
+                          color: room.isLocked
+                              ? (isDark
+                                    ? Colors.amber
+                                    : const Color(0xFFD97706))
+                              : (isDark
+                                    ? Colors.white38
+                                    : const Color(0xFFD1C4E9)),
+                        );
+                      }),
                     ),
                   ),
               ],
